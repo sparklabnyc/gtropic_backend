@@ -1,0 +1,111 @@
+# gtropic backend <img src="draft_symbol.jpeg" align="right" width="170" alt="" />
+![Docker](https://img.shields.io/badge/docker-29.4.0-blue?logo=docker&logoColor=white)
+![R](https://img.shields.io/badge/R-4.5.3-blue?logo=r&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
+
+This code repository automatically & continuously maintains the G-TROPIC dataset: global tropical storm exposure data at ADM2-level resolution for all storms from 1980 to the present, published to the Harvard Dataverse.
+
+## Installation and setup
+
+In order to run the G-TROPIC backend pipeline locally, follow the below steps:
+
+1. Download [Docker Desktop](https://www.docker.com) if you don't already have it.[^1]
+
+[^1]: You can check whether you already have Docker installed by running `docker --version` in a terminal. If need be, download Docker Desktop and open the application, accepting defaults, and skip signing in if prompted (there is no need to make an account). This pipeline is run using Docker version 29.4.0, build 9d7ad9f.
+
+2. Clone this repository and `cd` into it with:
+   ```bash
+   git clone https://github.com/sparklabnyc/gtropic_backend
+   cd gtropic_backend
+   ```
+
+3. Build the docker image the pipeline will run on with:[^2]
+   ```bash
+   docker build -t gtropic-pipeline .
+   ```
+
+[^2]: Note that building the Docker image may take a while the first time (~10-30min). Subsequent builds are much faster due to Docker's layer caching. Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes. Whenever the Dockerfile or `renv.lock` changes, the Docker image needs to be rebuilt before running with `docker build -t gtropic-pipeline .`
+
+
+4. Run the pipeline with:
+   ```bash
+   docker run --rm \
+       -v "$(pwd)/data:/project/data" \
+       -v "$(pwd)/logs:/project/logs" \
+       gtropic-pipeline:latest
+   ```
+
+5. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~2 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip and 128GB of RAM.
+
+## Developer tools
+
+For maintainers of this repository, or for folks interested in contributing, below are tools used in this project and accompanying commands to set them up quickly:
+
+- [R](https://cran.r-project.org): For maximum reproducibility, we maintain a virtual R environment using the [renv](https://rstudio.github.io/renv/articles/renv.html) package.[^3] As such, when choosing a version of R to install, ensure you match the version found in our [renv.lock](renv.lock) file.
+- Python: We recommend using [mamba](https://mamba.readthedocs.io/en/latest/installation/mamba-installation.html) to set up a `gtropic` specific Python virtual environment. To install mamba on macOS/Linux and set up a `gtropic` environment, run:
+  ```bash
+  # install mamba via miniforge
+  curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
+  bash Miniforge3-$(uname)-$(uname -m).sh
+  # after install, restart terminal and verify:
+  mamba --version
+  # create gtropic env
+  mamba create -n gtropic python=3.11
+  # activate the environment
+  mamba activate gtropic
+  # now we can install Python packages to gtropic w/mamba/pip install
+  ```
+
+[^3]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one capture in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore()` to sync your virtual R environment back up with the lock file.
+
+- It is highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^4]
+  ```bash
+  mamba activate gtropic
+  pip install pre-commit
+  pre-commit install
+  ```
+
+[^4]: The `pre-commit` Python package manages/maintains pre-commit hooks used to keep our repo clean and tidy. Pre-commit hooks run locally, before a commit is finalized, and are often used to warn or block bad-form git commits. You can see the [.pre-commit-config.yaml](.pre-commit-config.yaml) file for the template hooks we employ, as well as the [hooks/](hooks/) directory for our custom local hooks. To run manually, use: `pre-commit run --all-files`. To bypass pre-commit hooks, use `git commit -m "your commit message here" --no-verify`. However, the `--no-verify` option is not recommended: many of the pre-commit hooks run are also ran as [GitHub Actions](https://docs.github.com/en/actions) workflows. This means if you fail a pre-commit hook locally, it is likely the GHA workflow will fail remotely.
+
+
+- To set up the R virtual environment `renv` for the first time, run:[^5]
+  ```bash
+  R -e "install.packages('renv'); renv::restore()"
+  ```
+
+[^5]: This may take a few minutes the first time you do this.
+
+- Checkout the [Docker cheatsheet](docker_help.md) for a list of useful Docker commands.
+
+For interactive development of the pipeline, RStudio using the project's `renv` environment and `gtropic` mamba/conda environment are recommended. Just make sure the Docker container's environment is periodically updated to match your local development environment.
+
+## Acknowledgements
+
+Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Manikandan, G. Brooke Anderson, Robbie M. Parks
+
+## Development timeline
+
+And other random notes...
+
+- [ ] 4/9: Lawrence finishes Lincole code review
+- [ ] 4/13: Lawrence finishes script to check diffs between locally available raw data and the data available online
+- [ ] 4/13: Lawrence finishes Docker container script
+- [ ] 4/13: Lawrence updates population data repo to publish to harvard dataverse
+- [ ] 4/13: Lawrence publishes wind, population data to harvard dataverse (private repo for now)
+- [ ] 4/13: Lawrence tidies up gtropic-backend, population data repo, gtropic frontend package repo
+- [ ] 4/16: Github repos moved to SPARKY, existing pipeline tested on SPARKY
+- [ ] 4/23: gtropic frontend package v0.1 finished with get_data(): dates, geography (continent, WHO region, etc), list columns to handle windows
+- [ ] 4/30: gtropic frontend package v0.2 finished with plot_data()
+- [ ] 5/7: gtropic vignettes written on get_data(), plot_data(), versioning
+- [ ] 5/14: gtropic vignettes reviewed internally
+- [ ] 5/21: gtropic submitted to CRAN, rOpenSci
+- [ ] 5/XX: data paper, R package paper drafts finished
+- [ ] 4/XX: Team documents all open issues on gtropic frontend package repo
+- [ ] 4/XX: Majd syncs up precipitation exposure data code with gtropic-backend repo (paying attention to window) & validation
+- [ ] 4/XX: Lincole syncs up flood exposure data code with gtropic-backend repo (paying attention to window & validation)
+- [ ] Cron scheduler written to run gtropic backend pipeline on SPARKY 1x per week
+- [ ] 4/XX: Check on licensing for all data sources!!
+- [ ] advertise principles: usability, efficiency, timeliness, reproducibility, coverage, granularity, verifiability, validity, FAIR data principles, open-source, well-documented
+- [ ] add in sanity checks for unrealistic values for exposures. make unit tests that send emails to maintainers flagging unusual values!! edge-case testing, etc.
+- [ ] one col for modeled wind, and one for radii based category (for the storm, one factor with 4 levels)
+- [ ] backend filter: wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm?

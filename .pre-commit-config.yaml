@@ -1,0 +1,50 @@
+exclude: '^(renv|data|03_processed-data)/|\.Rproj$|^renv\.lock$'
+
+repos:
+  # General hygiene — works across all file types
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml          # catches broken YAML, including GHA workflows
+      - id: detect-private-key  # Checks for the existence of private keys.
+      # - id: check-large-files   # will add this eventually once Git LFS used; prevents accidentally committing raw data files
+
+  # Lint and format Python scripts
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.6
+    hooks:
+      - id: ruff-check          # Run the linter.
+        args: [ --fix, --exit-non-zero-on-fix ] # When running w/ --fix, lint hook should be placed before formatter hook, and before Black, isort, and other formatting tools (Ruff's fix behavior can output code changes that require reformatting).
+      - id: ruff-format         # Run the formatter.
+
+  # Shell script linting — catches bugs in bash pipeline scripts
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  # Local custom hooks (R linting, formatting, renv check)
+  - repo: local
+    hooks:
+      - id: r-lintr
+        name: R lint check (lintr)
+        entry: bash hooks/r-lintr.sh
+        language: system
+        files: '\.(R|Rmd|qmd)$'
+        pass_filenames: false
+
+      - id: r-styler
+        name: R style check (styler)
+        entry: bash hooks/r-styler.sh
+        language: system
+        files: '\.(R|Rmd|qmd)$'
+        pass_filenames: false
+
+      - id: check-renv-sync
+        name: Check renv lockfile is in sync
+        entry: bash hooks/check-renv-sync.sh
+        language: system
+        files: '\.(R|Rmd|qmd)$|^renv\.lock$'
+        pass_filenames: false

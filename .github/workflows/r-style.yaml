@@ -1,0 +1,91 @@
+# =============================================================================
+# GitHub Actions Workflow: R style check
+#
+# Runs on every push & pull request targeting main, lgc-review branches.
+# Blocks the push / PR from merging if styler would reformat any files
+# (i.e. committed code is not style-conformant).
+#
+# Safety net ensuring code style standards are enforced even if a
+# contributor does not have pre-commit installed & set up locally.
+#
+# Note: unlike the pre-commit hook, this workflow does NOT rewrite files
+# in place — it only checks and reports. Contributors must run
+# styler::style_dir() locally and push the formatted code themselves.
+#
+# =============================================================================
+name: R style check
+on:
+  pull_request:
+    branches:
+      - main
+      - lgc-review
+  push:
+    branches:
+      - main
+      - lgc-review
+  # Also allow manually triggering this check from the GitHub Actions UI
+  workflow_dispatch:
+
+jobs:
+  style:
+    name: Check R code style with styler
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      # ---------------------------------------------------------------------
+      # 1. Check out the code from the PR/push branch
+      # ---------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # ---------------------------------------------------------------------
+      # 2. Set up R using the r-lib maintained action.
+      #    Reads the R version from the renv.lock file automatically,
+      #    so the CI environment matches what renv expects.
+      # ---------------------------------------------------------------------
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "renv"
+          use-public-rspm: true   # Use Posit Public Package Manager for faster
+                                  # binary package installs on Linux
+
+      # ---------------------------------------------------------------------
+      # 3. Set up renv using the r-lib maintained action.
+      #    This installs renv, caches the package library between runs
+      #    (so CI doesn't reinstall everything on each push), and runs
+      #    renv::restore() to install all packages from the lockfile,
+      #    including styler.
+      # ---------------------------------------------------------------------
+      - name: Set up renv
+        uses: r-lib/actions/setup-renv@v2
+        with:
+          cache-version: 1   # If you need to invalidate the existing cache,
+                             # pass any other number and a new cache will be used
+
+      # ---------------------------------------------------------------------
+      # 4. Check style conformance with styler::style_dir().
+      #    Runs styler in dry-run mode (transform = "off") so it reports
+      #    which files would be changed without actually rewriting them.
+      #    If any files would be reformatted, the step fails and blocks
+      #    the PR merge.
+      # ---------------------------------------------------------------------
+      - name: Check R code style
+        shell: Rscript {0}
+        run: |
+          result <- styler::style_dir(dry = "fail")
+          changed <- sum(result[["changed"]], na.rm = TRUE)
+          if (changed > 0) {
+            message(
+              "\n",
+              "============================================================\n",
+              "ERROR: styler would reformat ", changed, " file(s).\n",
+              "Run styler::style_dir() locally, commit the formatted\n",
+              "files, and push again.\n",
+              "============================================================\n"
+            )
+            quit(status = 1)
+          }
+          message("styler: all files are style-conformant. All good.")

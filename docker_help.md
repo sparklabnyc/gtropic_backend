@@ -1,0 +1,159 @@
+# Docker cheatsheet
+As written by Claude
+
+## gtropic specific commands
+
+```bash
+# Build the gtropic pipeline image
+docker build -t gtropic-pipeline .
+
+# Build the gtropic pipeline image with your PAT passed through
+docker build --build-arg GITHUB_PAT=<your_token_here> -t gtropic-pipeline .
+
+# Run the gtropic pipeline
+docker run --rm \
+    -v "$(pwd)/data:/project/data" \
+    -v "$(pwd)/logs:/project/logs" \
+    gtropic-pipeline:latest
+```
+
+## Images
+
+```bash
+# List all images with their size
+docker images
+
+# Remove an image
+docker rmi gtropic-pipeline:latest
+
+# Remove all dangling images (untagged layers left over from failed builds)
+docker image prune
+
+# Rebuild without cache (useful when a build seems stale)
+docker build --no-cache -t gtropic-pipeline .
+```
+
+---
+
+## Containers
+
+
+### Starting a container
+
+```bash
+# Start a container and attach to it (foreground)
+docker run gtropic-pipeline:latest
+
+# Start a container in the background (detached)
+docker run -d gtropic-pipeline:latest
+
+# Start a container with a custom name (easier to reference than the auto-generated name)
+docker run --name my-run gtropic-pipeline:latest
+
+# Start a container with volume mounts (your typical run command)
+docker run --rm \
+    -v "$(pwd)/data:/project/data" \
+    -v "$(pwd)/logs:/project/logs" \
+    gtropic-pipeline:latest
+
+# Start a container but override the entrypoint to drop into a shell instead
+# of running the pipeline — useful for debugging the image interactively
+docker run -it --entrypoint bash gtropic-pipeline:latest
+
+# Start a stopped container that wasn't run with --rm
+docker start <container_id>
+```
+
+### Attaching to a running container
+
+```bash
+# Open a new shell in a running container (most useful for debugging)
+docker exec -it <container_id> bash
+
+# Attach your terminal to a running container's stdout/stderr
+docker attach <container_id>
+
+# Follow the logs of a detached container in your current terminal
+docker logs -f <container_id>
+
+# Show only the last 50 lines of logs then follow
+docker logs --tail 50 -f <container_id>
+```
+
+### Stopping a container
+
+```bash
+# Gracefully stop a running container (SIGTERM, then SIGKILL after 10s)
+docker stop <container_id>
+
+# Immediately kill a container (SIGKILL, no grace period)
+docker kill <container_id>
+
+# Stop a named container
+docker stop my-run
+```
+
+### Finding container IDs
+
+```bash
+# List running containers (shows ID, image, status, name)
+docker ps
+
+# List all containers including stopped ones
+docker ps -a
+
+# Show only container IDs (useful for scripting)
+docker ps -q
+
+# Filter by image name
+docker ps -a --filter ancestor=gtropic-pipeline:latest
+```
+
+### Cleaning up
+
+```bash
+# Show how much disk space containers, images, and volumes are using
+docker system df
+
+# Remove a stopped container
+docker rm <container_id>
+
+# Remove a named container
+docker rm my-run
+
+# Remove all stopped containers
+docker container prune
+
+# Remove everything unused — stopped containers, dangling images, unused networks
+# Add --volumes to also remove unused volumes (be careful with this one)
+docker system prune
+```
+
+### Inspecting after a run
+
+```bash
+# See exit code, start/end time, and other metadata for any container
+docker inspect <container_id>
+
+# Shortcut to just get the exit code
+docker inspect <container_id> --format='{{.State.ExitCode}}'
+
+# Open a shell inside a running container (useful for debugging a stuck run)
+docker exec -it <container_id> bash
+```
+
+---
+
+### When to add the `--rm` flag
+
+`--rm` automatically deletes the container (not the image) when it exits.
+
+**Add `--rm` when:**
+- Everything we care about is written to mounted volumes (e.g. `data/` and `logs/`) and the container itself holds nothing of value after it exits
+- A pipeline is run repeatedly and we don't want a graveyard of stopped containers accumulating disk space
+
+**Omit `--rm` when:**
+- We want to run `docker inspect` or `docker logs` on the container after it exits to debug a failure
+- The container writes output somewhere other than a mounted volume
+
+While a pipeline is in development, we can omit `--rm` to inspect failed runs, then add it back once the pipeline is reliable.

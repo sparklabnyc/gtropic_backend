@@ -1,0 +1,58 @@
+# =============================================================================
+# GitHub Actions Workflow: Run pre-commit hooks
+#
+# Runs a subset of pre-commit hooks in CI to enforce code quality across
+# all file types.
+#
+# =============================================================================
+
+name: Run pre-commit hooks
+
+on:
+  pull_request:
+    branches:
+      - main
+      - lgc-review
+  push:
+    branches:
+      - main
+      - lgc-review
+  # Also allow manually triggering this check from the GitHub Actions UI
+  workflow_dispatch:
+
+jobs:
+  pre-commit:
+    name: Run pre-commit checks
+    runs-on: ubuntu-latest
+
+    steps:
+      # -----------------------------------------------------------------------
+      # 1. Check out the code from the PR/push branch
+      # -----------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # -----------------------------------------------------------------------
+      # 2. Set up Python.
+      #    pre-commit itself is a Python tool, so Python must be available
+      # -----------------------------------------------------------------------
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      # -----------------------------------------------------------------------
+      # 3. Run pre-commit hooks via the official pre-commit action.
+      #    This is preferred over `pip install pre-commit && pre-commit run`
+      #    because it caches each hook's environment between CI runs,
+      #    meaning hooks don't reinstall their dependencies on every push.
+      #
+      #    SKIP tells the framework which hook IDs to exclude in CI.
+      #    We skip these because that check requires a full R environment and
+      #    is handled properly in bespoke .yml files instead.
+      #
+      # -----------------------------------------------------------------------
+      - name: Run pre-commit hooks
+        uses: pre-commit/action@v3.0.1
+        env:
+          SKIP: r-lintr,r-styler,check-renv-sync

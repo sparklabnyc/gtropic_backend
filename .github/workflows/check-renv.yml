@@ -1,0 +1,83 @@
+# =============================================================================
+# GitHub Actions Workflow: Check renv lockfile
+#
+# Runs on every push & pull request targeting main, lgc-review branches.
+# Blocks the push / PR from merging if renv.lock is out of sync with the code.
+#
+# Safety net ensuring reproducible renv, protecting the repo even if a
+# contributor does not have pre-commit installed & set up locally.
+#
+# =============================================================================
+
+name: Check renv lockfile
+
+on:
+  pull_request:
+    branches:
+      - main
+      - lgc-review
+  push:
+    branches:
+      - main
+      - lgc-review
+  # Also allow manually triggering this check from the GitHub Actions UI
+  workflow_dispatch:
+
+jobs:
+  check-renv:
+    name: Verify renv.lock is in sync
+    runs-on: ubuntu-latest
+
+    steps:
+      # ---------------------------------------------------------------------
+      # 1. Check out the code from the PR/push branch
+      # ---------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # ---------------------------------------------------------------------
+      # 2. Set up R using the r-lib maintained action.
+      #    Reads the R version from the renv.lock file automatically,
+      #    so the CI environment matches what renv expects.
+      # ---------------------------------------------------------------------
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "renv"
+          use-public-rspm: true   # Use Posit Public Package Manager for faster
+                                  # binary package installs on Linux
+
+      # ---------------------------------------------------------------------
+      # 3. Set up renv using the r-lib maintained action.
+      #    This installs renv, caches the package library between runs
+      #    (so CI doesn't reinstall everything on each push), and runs
+      #    renv::restore() to install all packages from the lockfile.
+      # ---------------------------------------------------------------------
+      - name: Set up renv
+        uses: r-lib/actions/setup-renv@v2
+        with:
+          cache-version: 1   # If you need to invalidate the existing cache
+                             # pass any other number and a new cache will be used
+
+      # ---------------------------------------------------------------------
+      # 4. Check that renv.lock is in sync with the project code.
+      #    renv::status() will report any packages that are installed but
+      #    not snapshotted, or referenced in code but missing from the lock.
+      #    If out of sync, this step fails and blocks the PR merge.
+      # ---------------------------------------------------------------------
+      - name: Check renv status
+        shell: Rscript {0}
+        run: |
+          status <- renv::status()
+          if (!status[["synchronized"]]) {
+            message(
+              "\n",
+              "============================================================\n",
+              "ERROR: renv.lock is out of sync with the project.\n",
+              "Run renv::snapshot() locally, commit the updated renv.lock,\n",
+              "and push again.\n",
+              "============================================================\n"
+            )
+            quit(status = 1)
+          }
+          message("renv.lock is in sync.")
