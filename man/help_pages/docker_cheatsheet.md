@@ -3,29 +3,43 @@
 ## Useful commands for gtropic backend maintenance
 
 ```bash
-# Build the gtropic pipeline image
-docker build -t gtropic-pipeline .
+# Build the gtropic production-ready pipeline image
+# Optional: if private github repos needed, include
+# --build-arg GITHUB_PAT=<your_token_here>
+# If build seems stale, rebuild with --no-cache
+docker build --target prod -t \
+    gtropic-pipeline:"$(git rev-parse --short HEAD)" .
 
-# Build the gtropic pipeline image with your github PAT passed through
-docker build --build-arg GITHUB_PAT=<your_token_here> -t gtropic-pipeline .
-
-# Run the gtropic pipeline
+# Run the gtropic production-ready pipeline
 # --dns flags speed up curl data downloads
 # --rm removes the container when it finishes running
 # -v flags mount data and logs dirs to ensure outputs persist
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
-    gtropic-pipeline:latest
+    gtropic-pipeline:"$(git rev-parse --short HEAD)"
+
+# Build the gtropic development pipeline image
+docker build --target dev -t gtropic-pipeline:dev .
+
+# Run the gtropic development pipeline:
+docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+    -v "$(pwd)/src:/project/src" \
+    -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
+    -v "$(pwd)/data:/project/data" \
+    -v "$(pwd)/logs:/project/logs" \
+    gtropic-pipeline:dev
 
 # Start a container but override entrypoint to drop into shell instead.
 # Useful for debugging the image interactively.
 docker run --name debug -it \
     --dns=1.1.1.1 --dns=8.8.8.8 \
+    -v "$(pwd)/src:/project/src" \
+    -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
     --entrypoint bash \
-    gtropic-pipeline:latest
+    gtropic-pipeline:dev
 
 # List all Docker containers (shows ID, image, status, name)
 # -a displays all containers, even those that have stopped
@@ -58,13 +72,10 @@ docker system prune
 docker images
 
 # Remove an image
-docker rmi gtropic-pipeline:latest
+docker rmi <image_name>
 
 # Remove all dangling images (untagged layers left over from failed builds)
 docker image prune
-
-# Rebuild without cache (useful when a build seems stale)
-docker build --no-cache -t gtropic-pipeline .
 ```
 
 ## Images
@@ -74,13 +85,10 @@ docker build --no-cache -t gtropic-pipeline .
 docker images
 
 # Remove an image
-docker rmi gtropic-pipeline:latest
+docker rmi <image_name>
 
 # Remove all dangling images (untagged layers left over from failed builds)
 docker image prune
-
-# Rebuild without cache (useful when a build seems stale)
-docker build --no-cache -t gtropic-pipeline .
 ```
 
 ## Containers
@@ -89,23 +97,17 @@ docker build --no-cache -t gtropic-pipeline .
 
 ```bash
 # Start a container and attach to it (foreground)
-docker run gtropic-pipeline:latest
+docker run <image_name>
 
 # Start a container in the background (detached)
-docker run -d gtropic-pipeline:latest
+docker run -d <image_name>
 
 # Start a container with a custom name (easier to reference than the auto-generated name)
-docker run --name my-run gtropic-pipeline:latest
-
-# Start a container with volume mounts (your typical run command)
-docker run --rm \
-    -v "$(pwd)/data:/project/data" \
-    -v "$(pwd)/logs:/project/logs" \
-    gtropic-pipeline:latest
+docker run --name my-run <image_name>
 
 # Start a container but override the entrypoint to drop into a shell instead
 # of running the pipeline — useful for debugging the image interactively
-docker run -it --entrypoint bash gtropic-pipeline:latest
+docker run -it --entrypoint bash <image_name>
 
 # Start a stopped container that wasn't run with --rm
 docker start <container_id>
@@ -153,7 +155,7 @@ docker ps -a
 docker ps -q
 
 # Filter by image name
-docker ps -a --filter ancestor=gtropic-pipeline:latest
+docker ps -a --filter ancestor=<image_name>
 ```
 
 ### Cleaning up

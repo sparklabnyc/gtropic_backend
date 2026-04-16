@@ -5,7 +5,7 @@
 # rocker/r-ver gives you a clean Ubuntu base + R, nothing else.
 # Find available versions at: https://hub.docker.com/r/rocker/r-ver/tags
 # =============================================================================
-FROM rocker/r-ver:4.5.3
+FROM rocker/r-ver:4.5.3 AS base
 
 # =============================================================================
 # WORKING DIRECTORY
@@ -123,17 +123,40 @@ RUN R -s -e " \
 VOLUME ["/project/data", "/project/logs"]
 
 # =============================================================================
-# COPY PROJECT FILES
-# Now copy the rest of the project. This layer is last intentionally —
-# it changes the most often, and putting it last means Docker only
-# re-runs this one cheap step when your scripts change.
+# Development target:
+# No code baked in, src/ comes from a bind mount at runtime.
+# This avoids the need to rebuild the image each time code changes, allowing
+# for much faster development of the pipeline, but is not as reproducible.
+#
+# Full pipeline then runs as:
+# docker build --target dev -t gtropic-pipeline:dev . && \
+# docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+#     -v "$(pwd)/src:/project/src" \
+#     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
+#     -v "$(pwd)/data:/project/data" \
+#     -v "$(pwd)/logs:/project/logs" \
+#     gtropic-pipeline:dev
 # =============================================================================
-COPY . .
+FROM base AS dev
+# This is the command that runs when someone does `docker run <image>`.
+# Can be overridden with a `docker run --entrypoint bash <image>`.
+ENTRYPOINT ["bash", "run_gtropic_pipeline.sh"]
 
 # =============================================================================
-# ENTRYPOINT
-# This is the command that runs when someone does `docker run <image>`.
-# Points to the central bash pipeline script.
-# Can be overridden with a `docker run --entrypoint bash <image>`.
+# Production-ready target:
+# The resulting image will be a complete, hermetic artifact and the exact code
+# that produced the results stay frozen.
+#
+# Full pipeline then runs as:
+# docker build --target prod -t \
+# gtropic-pipeline:"$(git rev-parse --short HEAD)" . && \
+# docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+#     -v "$(pwd)/data:/project/data" \
+#     -v "$(pwd)/logs:/project/logs" \
+#     gtropic-pipeline:"$(git rev-parse --short HEAD)"
 # =============================================================================
+FROM base AS prod
+COPY . .
+# This is the command that runs when someone does `docker run <image>`.
+# Can be overridden with a `docker run --entrypoint bash <image>`.
 ENTRYPOINT ["bash", "run_gtropic_pipeline.sh"]

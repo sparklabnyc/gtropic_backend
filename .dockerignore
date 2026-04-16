@@ -1,3 +1,31 @@
+# --- VCS ---
+.git
+.gitignore
+
+# --- OS / editor junk ---
+*.DS_Store
+
+# --- Dev tooling ---
+.github
+.pre-commit-config.yaml
+.lintr.R
+hooks
+man
+
+# --- Local / runtime artifacts ---
+logs
+data
+
+# --- R build / misc ---
+*.Rhistory
+*.Rproj.user
 renv/*
 !renv/activate.R
 !renv/settings.json
+
+# --- Safety: prevent accidental large files ---
+*.tar
+*.gz
+*.zip
+*.rds
+*.rdata
