@@ -317,7 +317,7 @@ gen_track_data <- function(centroid_file) {
   arrow::write_parquet(
     storm_winds_dat,
     here(output_dir, paste0(year, ".parquet")),
-    compression = "zstd"
+    compression = "gzip"
   )
 }
 

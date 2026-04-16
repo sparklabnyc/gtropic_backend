@@ -61,7 +61,6 @@ jobs:
             libcurl4-openssl-dev \
             libssl-dev \
             gdal-bin \
-            libzstd-dev \
             libgdal-dev \
             libgeos-dev \
             libproj-dev \
@@ -134,15 +133,29 @@ jobs:
 
       # ---------------------------------------------------------------------
       # 8. Check that renv.lock is in sync with the project code.
+      #    Excludes stormwindmodel since it's finnicky and handled separately.
       #    renv::status() will report any packages that are installed but
       #    not snapshotted, or referenced in code but missing from the lock.
-      #    If out of sync, this step fails and blocks the PR merge.
+      #    If out of sync (excluding stormwindmodel), this step fails and
+      #    blocks the PR merge.
       # ---------------------------------------------------------------------
       - name: Check renv status
         shell: Rscript {0}
         run: |
           status <- renv::status()
-          if (!status[["synchronized"]]) {
+
+          # Filter out stormwindmodel from differences since it's installed separately
+          if (!is.null(status$difference)) {
+            status$difference <- status$difference[
+              !grepl("stormwindmodel", rownames(status$difference)),
+              , drop = FALSE
+            ]
+          }
+
+          # Re-evaluate synchronization status without stormwindmodel
+          is_synced <- nrow(status$difference) == 0 || all(is.na(status$difference))
+
+          if (!is_synced) {
             message(
               "\n",
               "============================================================\n",
@@ -153,4 +166,4 @@ jobs:
             )
             quit(status = 1)
           }
-          message("renv.lock is in sync.")
+          message("renv.lock is in sync (excluding stormwindmodel).")

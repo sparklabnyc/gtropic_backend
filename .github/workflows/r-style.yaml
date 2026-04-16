@@ -66,7 +66,6 @@ jobs:
             libcurl4-openssl-dev \
             libssl-dev \
             gdal-bin \
-            libzstd-dev \
             libgdal-dev \
             libgeos-dev \
             libproj-dev \
@@ -136,7 +135,17 @@ jobs:
           && rm /tmp/stormwindmodel.tar.gz /tmp/stormwindmodel_sha /tmp/renv_lib
 
       # ---------------------------------------------------------------------
-      # 8. Check style conformance with styler::style_dir().
+      # 8. Install styler explicitly.
+      # ---------------------------------------------------------------------
+      - name: Install styler
+        shell: Rscript {0}
+        run: |
+          if (!requireNamespace("styler", quietly = TRUE)) {
+            install.packages("styler", repos = "https://cloud.r-project.org")
+          }
+
+      # ---------------------------------------------------------------------
+      # 9. Check style conformance with styler::style_dir().
       #    Runs styler in dry-run mode (transform = "off") so it reports
       #    which files would be changed without actually rewriting them.
       #    If any files would be reformatted, the step fails and blocks

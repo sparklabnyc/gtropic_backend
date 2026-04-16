@@ -42,7 +42,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libcurl4-openssl-dev \
     libssl-dev \
     gdal-bin \
-    libzstd-dev \
     libgdal-dev \
     libgeos-dev \
     libproj-dev \
