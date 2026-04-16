@@ -31,7 +31,8 @@ level_emoji <- c(
 init_logging <- function(script_id) {
   log_layout(layout_glue_generator(
     format = paste0(
-      "{format(time, '%Y-%m-%d %H:%M:%S')} {level_emoji[level]} [",
+      "{format(time, '%Y-%m-%d %H:%M:%S', tz = 'America/New_York')} ",
+      "{level_emoji[level]} [",
       script_id,
       "] {msg}"
     )

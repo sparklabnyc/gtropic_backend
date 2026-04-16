@@ -4,6 +4,7 @@
 # =============================================================================
 set -euo pipefail
 
+export TZ='America/New_York'
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') ℹ️ [00] $*"; }
 
 # Helper fn to print pretty headers

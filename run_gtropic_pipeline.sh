@@ -6,6 +6,7 @@ set -euo pipefail  # exit on error, unset vars, pipe failures
 ###############################################################
 DATA_DIR="./data"
 LOG_DIR="./logs"
+export TZ='America/New_York'
 
 ###############################################################
 # LOGGING

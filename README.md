@@ -105,9 +105,9 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 
 And other random notes...
 
-- [ ] 4/9: Lawrence finishes Lincole code review
+- [x] 4/9: Lawrence finishes Lincole code review
 - [ ] 4/13: Lawrence finishes script to check diffs between locally available raw data and the data available online
-- [ ] 4/13: Lawrence finishes Docker container script
+- [x] 4/13: Lawrence finishes Docker container script
 - [ ] 4/13: Lawrence updates population data repo to publish to harvard dataverse
 - [ ] 4/13: Lawrence publishes wind, population data to harvard dataverse (private repo for now)
 - [ ] 4/13: Lawrence tidies up gtropic-backend, population data repo, gtropic frontend package repo
