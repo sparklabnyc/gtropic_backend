@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
 })
 source(here("src", "utils.R"))
 init_logging("01")
+terra::terraOptions(progress = 0)
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -22,7 +23,7 @@ parser$add_argument(
   metavar = "N",
   help = paste(
     "Number of parallel workers for processing storms in a given year",
-    "1 runs sequentially. Values > 1 use a multicore plan.",
+    "1 runs sequentially. Values > 1 use a multisession plan.",
     "Automatically capped at floor(availableCores() / 2) (default) to prevent",
     "memory exhaustion and speed degradation."
   )
@@ -93,6 +94,7 @@ build_jobs_for_pair <- function(start_path, end_path) {
 
 # Executes a single job. Returns invisibly; all side effects are file writes.
 process_job <- function(job) {
+  terra::terraOptions(progress = 0)
   if (job$type == "copy") {
     file.copy(job$src, job$dst, overwrite = FALSE)
   } else {
@@ -130,8 +132,8 @@ log_info("{length(pending_jobs)} files to generate")
 # Run in parallel --------------------------------------------------------------
 # Switch to plan(sequential) for debugging.
 if (num_workers > 1L) {
-  plan(multicore, workers = num_workers)
-  log_info("using {num_workers} workers (multicore)")
+  plan(multisession, workers = num_workers)
+  log_info("using {num_workers} workers (multisession)")
 } else {
   plan(sequential)
   log_info("using 1 worker (sequential)")
@@ -139,7 +141,7 @@ if (num_workers > 1L) {
 
 future_walk(pending_jobs, function(job) {
   process_job(job)
-})
+}, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
 plan(sequential)
 log_info("interpolation complete.")

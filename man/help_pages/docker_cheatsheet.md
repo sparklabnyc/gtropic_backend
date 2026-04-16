@@ -1,20 +1,70 @@
 # Docker cheatsheet
-As written by Claude
 
-## gtropic specific commands
+## Useful commands for gtropic backend maintenance
 
 ```bash
 # Build the gtropic pipeline image
 docker build -t gtropic-pipeline .
 
-# Build the gtropic pipeline image with your PAT passed through
+# Build the gtropic pipeline image with your github PAT passed through
 docker build --build-arg GITHUB_PAT=<your_token_here> -t gtropic-pipeline .
 
 # Run the gtropic pipeline
-docker run --rm \
+# --dns flags speed up curl data downloads
+# --rm removes the container when it finishes running
+# -v flags mount data and logs dirs to ensure outputs persist
+docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
     gtropic-pipeline:latest
+
+# Start a container but override entrypoint to drop into shell instead.
+# Useful for debugging the image interactively.
+docker run --name debug -it \
+    --dns=1.1.1.1 --dns=8.8.8.8 \
+    -v "$(pwd)/data:/project/data" \
+    -v "$(pwd)/logs:/project/logs" \
+    --entrypoint bash \
+    gtropic-pipeline:latest
+
+# List all Docker containers (shows ID, image, status, name)
+# -a displays all containers, even those that have stopped
+# --filter only shows containers built from the gtropic-pipeline Docker image
+docker ps -a --filter ancestor=gtropic-pipeline:latest
+
+# Open a new shell in a running container (useful for debugging)
+docker exec -it <container_id> bash
+
+# See exit code, start/end time, and other metadata for any container
+docker inspect <container_id>
+
+# Show how much disk space containers, images, and volumes are using
+docker system df
+
+# Remove a stopped container
+docker rm <container_id>
+
+# Remove a named container
+docker rm <container_name>
+
+# Remove all stopped containers
+docker container prune
+
+# Remove everything unused — stopped containers, dangling images, unused networks
+# Add --volumes to also remove unused volumes (be careful with this one)
+docker system prune
+
+# List all images with their size
+docker images
+
+# Remove an image
+docker rmi gtropic-pipeline:latest
+
+# Remove all dangling images (untagged layers left over from failed builds)
+docker image prune
+
+# Rebuild without cache (useful when a build seems stale)
+docker build --no-cache -t gtropic-pipeline .
 ```
 
 ## Images
@@ -33,10 +83,7 @@ docker image prune
 docker build --no-cache -t gtropic-pipeline .
 ```
 
----
-
 ## Containers
-
 
 ### Starting a container
 
@@ -141,8 +188,6 @@ docker inspect <container_id> --format='{{.State.ExitCode}}'
 # Open a shell inside a running container (useful for debugging a stuck run)
 docker exec -it <container_id> bash
 ```
-
----
 
 ### When to add the `--rm` flag
 

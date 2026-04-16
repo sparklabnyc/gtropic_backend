@@ -33,13 +33,13 @@ parser$add_argument(
 parser$add_argument(
   "--num_workers",
   type = "integer",
-  default = parallelly::availableCores() %/% 2L,
+  default = 1L,
   metavar = "N",
   help = paste(
     "Number of parallel workers for processing storms in a given year",
-    "1 runs sequentially. Values > 1 use a multicore plan.",
-    "Automatically capped at floor(availableCores() / 2) (default) to prevent",
-    "memory exhaustion and speed degradation."
+    "1 runs sequentially. Values > 1 use a multisession plan.",
+    "Automatically capped at floor(availableCores() / 2) to prevent",
+    "memory exhaustion and speed degradation. Default is 2."
   )
 )
 
@@ -229,15 +229,19 @@ gen_track_data <- function(centroid_file) {
 
   log_info("Calculating closest dist each hurricane is to each district...")
   if (num_workers > 1L) {
-    plan(multicore, workers = num_workers)
-    log_info("using {num_workers} workers (multicore)")
+    plan(multisession, workers = num_workers)
+    log_info("using {num_workers} workers (multisession)")
   } else {
     plan(sequential)
     log_info("using 1 worker (sequential)")
   }
   hurrs <- as.character(unique(hurr_tracks_interp$unique_identifier))
   closest_dist <- hurrs |>
-    future_map(calc_closest_dist) |>
+    future_map(
+      calc_closest_dist,
+      .options = furrr_options(seed = TRUE),
+      .progress = FALSE
+    ) |>
     purrr::list_rbind()
   plan(sequential)
 
@@ -257,8 +261,8 @@ gen_track_data <- function(centroid_file) {
 
   log_info("Applying stormwindmodel to calc wind info...")
   if (num_workers > 1L) {
-    plan(multicore, workers = num_workers)
-    log_info("using {num_workers} workers (multicore)")
+    plan(multisession, workers = num_workers)
+    log_info("using {num_workers} workers (multisession)")
   } else {
     plan(sequential)
     log_info("using 1 worker (sequential)")
@@ -293,7 +297,11 @@ gen_track_data <- function(centroid_file) {
   }
 
   storm_winds <- storms |>
-    future_map(calc_storm_winds, .options = furrr_options(seed = TRUE))
+    future_map(
+      calc_storm_winds,
+      .options = furrr_options(seed = TRUE),
+      .progress = FALSE
+    )
 
   plan(sequential)
 

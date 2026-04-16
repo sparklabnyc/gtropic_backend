@@ -3161,7 +3161,7 @@
       "RemoteHost": "api.github.com",
       "RemoteRepo": "stormwindmodel",
       "RemoteUsername": "geanders",
-      "RemoteRef": "HEAD",
+      "RemoteRef": "03e80bebdb96e9f24978e1174218c7b2688f8516",
       "RemoteSha": "03e80bebdb96e9f24978e1174218c7b2688f8516",
       "NeedsCompilation": "yes",
       "Author": "Brooke Anderson [aut, cre], Andrea Schumacher [aut], Seth Guikema [aut], Steven Quiring [aut], Joshua Ferreri [aut], Elizabeth Tennant [aut], Jordan Robinson [aut], Andrea Staid [ctb], Michael Guo [ctb], Lei Ming [ctb], Laiyin Zhu [ctb]",

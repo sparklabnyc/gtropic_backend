@@ -11,6 +11,7 @@ suppressPackageStartupMessages({
 source(here("src", "utils.R"))
 init_logging("03")
 options(exactextractr.progress = FALSE)
+terra::terraOptions(progress = 0)
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -22,12 +23,12 @@ parser <- ArgumentParser(
 parser$add_argument(
   "--chunk_size",
   type = "integer",
-  default = 2000L,
+  default = 1000L,
   metavar = "N",
   help = paste(
     "Number of ADM2 polygons processed per chunk during raster extraction.",
     "Lower values (200-500) reduce peak memory use; higher values (500-2000)",
-    "are faster if RAM allows. Default: 2000."
+    "are faster if RAM allows. Default: 1000."
   )
 )
 parser$add_argument(
@@ -115,6 +116,7 @@ process_year <- function(
   output_dir,
   chunk_size
 ) {
+  terra::terraOptions(progress = 0)
   # Load raster
   pop_raster <- terra::rast(pop_file)
   names(pop_raster) <- "pop"
@@ -203,8 +205,8 @@ log_info("{length(pending_files)} files to generate")
 # Set parallel plan from CLI args ----------------------------------------------
 # Switch to plan(sequential) for debugging.
 if (num_workers > 1L) {
-  plan(multicore, workers = num_workers)
-  log_info("using {num_workers} workers (multicore)")
+  plan(multisession, workers = num_workers)
+  log_info("using {num_workers} workers (multisession)")
 } else {
   plan(sequential)
   log_info("using 1 worker (sequential)")
@@ -213,7 +215,7 @@ if (num_workers > 1L) {
 # Run in parallel with progress bar --------------------------------------------
 future_walk(pending_files, function(pop_file) {
   process_year(pop_file, adm2_geojson, geo_centers, output_dir, chunk_size)
-})
+}, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
 plan(sequential)
 log_info("centroid calculation complete")

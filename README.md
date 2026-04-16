@@ -1,4 +1,4 @@
-# gtropic backend <img src="draft_symbol.jpeg" align="right" width="170" alt="" />
+# gtropic backend <img src="man/figures/draft_symbol.jpeg" align="right" width="170" alt="" />
 ![Docker](https://img.shields.io/badge/docker-29.4.0-blue?logo=docker&logoColor=white)
 ![R](https://img.shields.io/badge/R-4.5.3-blue?logo=r&logoColor=white)
 ![Python](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
@@ -29,13 +29,15 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
 
 4. Run the pipeline with:
    ```bash
-   docker run --rm \
+   docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
        -v "$(pwd)/data:/project/data" \
        -v "$(pwd)/logs:/project/logs" \
        gtropic-pipeline:latest
    ```
 
 5. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~2 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip and 128GB of RAM.
+
+6. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images / containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images, unused networks, etc. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands.
 
 ## Developer tools
 
@@ -56,7 +58,7 @@ For maintainers of this repository, or for folks interested in contributing, bel
   # now we can install Python packages to gtropic w/mamba/pip install
   ```
 
-[^3]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one capture in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore()` to sync your virtual R environment back up with the lock file.
+[^3]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one capture in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore(exclude = 'stormwindmodel')` to sync your virtual R environment back up with the lock file.
 
 - It is highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^4]
   ```bash
@@ -70,12 +72,28 @@ For maintainers of this repository, or for folks interested in contributing, bel
 
 - To set up the R virtual environment `renv` for the first time, run:[^5]
   ```bash
-  R -e "install.packages('renv'); renv::restore()"
+  # Sets up entire renv except for the stormwindmodel package
+  # since this special attention
+  R -e "install.packages('renv'); renv::restore(exclude = 'stormwindmodel')"
+
+  # Installs the stormwindmodel package seperately to ensure correctness
+  R -s -e " \
+      sha <- renv::lockfile_read('renv.lock')[['Packages']][['stormwindmodel']][['RemoteSha']]; \
+      lib <- .libPaths()[1]; \
+      writeLines(sha, '/tmp/stormwindmodel_sha'); \
+      writeLines(lib, '/tmp/renv_lib') \
+    " \
+    && sha=$(cat /tmp/stormwindmodel_sha) \
+    && lib=$(cat /tmp/renv_lib) \
+    && curl -fsSL -o /tmp/stormwindmodel.tar.gz \
+       "https://github.com/geanders/stormwindmodel/archive/${sha}.tar.gz" \
+    && R CMD INSTALL --library="${lib}" /tmp/stormwindmodel.tar.gz \
+    && rm /tmp/stormwindmodel.tar.gz /tmp/stormwindmodel_sha /tmp/renv_lib
   ```
 
 [^5]: This may take a few minutes the first time you do this.
 
-- Checkout the [Docker cheatsheet](docker_help.md) for a list of useful Docker commands.
+- Checkout the [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for a list of useful Docker commands.
 
 For interactive development of the pipeline, RStudio using the project's `renv` environment and `gtropic` mamba/conda environment are recommended. Just make sure the Docker container's environment is periodically updated to match your local development environment.
 
