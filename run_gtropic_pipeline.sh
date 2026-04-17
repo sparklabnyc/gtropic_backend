@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail  # exit on error, unset vars, pipe failures
+R -s -e "renv::snapshot(prompt = FALSE)"
 
 ###############################################################
 # CONFIGURATION

@@ -19,12 +19,12 @@ parser <- ArgumentParser(
 parser$add_argument(
   "--num_workers",
   type = "integer",
-  default = parallelly::availableCores() %/% 2L,
+  default = parallelly::availableCores() %/% 4L,
   metavar = "N",
   help = paste(
     "Number of parallel workers for processing storms in a given year",
     "1 runs sequentially. Values > 1 use a multisession plan.",
-    "Automatically capped at floor(availableCores() / 2) (default) to prevent",
+    "Automatically capped at floor(availableCores() / 2) to prevent",
     "memory exhaustion and speed degradation."
   )
 )
