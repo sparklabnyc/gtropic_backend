@@ -77,8 +77,6 @@ RUN R -s -e " \
     && R CMD INSTALL --library="${lib}" /tmp/stormwindmodel.tar.gz \
     && rm /tmp/stormwindmodel.tar.gz /tmp/renv_lib
 
-RUN R -s -e "renv::snapshot(prompt = FALSE)"
-
 # =============================================================================
 # PYTHON DEPENDENCIES
 # Copy requirements.txt and install Python packages via pip.
