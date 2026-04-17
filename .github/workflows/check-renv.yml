@@ -141,15 +141,37 @@ jobs:
         shell: Rscript {0}
         run: |
           status <- renv::status()
+
           if (!status[["synchronized"]]) {
-            message(
-              "\n",
-              "============================================================\n",
-              "ERROR: renv.lock is out of sync with the project.\n",
-              "Run renv::snapshot() locally, commit the updated renv.lock,\n",
-              "and push again.\n",
-              "============================================================\n"
-            )
-            quit(status = 1)
+            # Retrieve the per-package diff from the status object
+            pkgs <- status[["diff"]]
+
+            # Identify packages that are *genuinely* out of sync vs. those that only
+            # differ by an RSPM binary build-number suffix (e.g. "1.1.1-1" vs "1.1.1").
+            real_mismatches <- Filter(function(pkg) {
+              lf_ver  <- pkg[["lockfile"]][["Version"]] %||% ""
+              lib_ver <- pkg[["library"]][["Version"]]  %||% ""
+
+              # Strip the trailing "-<digits>" RSPM suffix from the installed version
+              lib_ver_base <- sub("-\\d+$", "", lib_ver)
+
+              # Flag as a real mismatch only if base versions differ too
+              lf_ver != lib_ver_base
+            }, pkgs)
+
+            if (length(real_mismatches) > 0) {
+              message(
+                "\n",
+                "============================================================\n",
+                "ERROR: renv.lock is out of sync with the project.\n",
+                "Run renv::snapshot() locally, commit the updated renv.lock,\n",
+                "and push again.\n",
+                "============================================================\n"
+              )
+              quit(status = 1)
+            }
+
+            message("renv.lock is in sync (RSPM binary build-suffix differences ignored).")
+          } else {
+            message("renv.lock is in sync.")
           }
-          message("renv.lock is in sync.")
