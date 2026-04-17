@@ -106,11 +106,11 @@ jobs:
         shell: Rscript {0}
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-        run: renv::restore(exclude = "stormwindmodel")
+        run: renv::restore()
 
       # ---------------------------------------------------------------------
-      # 7. Install stormwindmodel at the exact SHA pinned in renv.lock.
-      #    Reads the SHA from the lockfile, downloads the source tarball
+      # 7. Install stormwindmodel at the exact SHA
+      #    pinned in .stormwindmodel_sha. Downloads the source tarball
       #    from GitHub, and installs via R CMD INSTALL into the renv library.
       #    Mirrors the stormwindmodel block in the Dockerfile exactly.
       # ---------------------------------------------------------------------
@@ -119,17 +119,15 @@ jobs:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
           R -s -e " \
-          sha <- renv::lockfile_read('renv.lock')[['Packages']][['stormwindmodel']][['RemoteSha']]; \
           lib <- .libPaths()[1]; \
-          writeLines(sha, '/tmp/stormwindmodel_sha'); \
           writeLines(lib, '/tmp/renv_lib') \
           " \
-          && sha=$(cat /tmp/stormwindmodel_sha) \
+          && sha=$(cat .stormwindmodel_sha) \
           && lib=$(cat /tmp/renv_lib) \
           && curl -fsSL -o /tmp/stormwindmodel.tar.gz \
             "https://github.com/geanders/stormwindmodel/archive/${sha}.tar.gz" \
           && R CMD INSTALL --library="${lib}" /tmp/stormwindmodel.tar.gz \
-          && rm /tmp/stormwindmodel.tar.gz /tmp/stormwindmodel_sha /tmp/renv_lib
+          && rm /tmp/stormwindmodel.tar.gz /tmp/renv_lib
 
       # ---------------------------------------------------------------------
       # 8. Check that renv.lock is in sync with the project code.
@@ -143,19 +141,7 @@ jobs:
         shell: Rscript {0}
         run: |
           status <- renv::status()
-
-          # Filter out stormwindmodel from differences since it's installed separately
-          if (!is.null(status$difference)) {
-            status$difference <- status$difference[
-              !grepl("stormwindmodel", rownames(status$difference)),
-              , drop = FALSE
-            ]
-          }
-
-          # Re-evaluate synchronization status without stormwindmodel
-          is_synced <- nrow(status$difference) == 0 || all(is.na(status$difference))
-
-          if (!is_synced) {
+          if (!status[["synchronized"]]) {
             message(
               "\n",
               "============================================================\n",
@@ -166,4 +152,4 @@ jobs:
             )
             quit(status = 1)
           }
-          message("renv.lock is in sync (excluding stormwindmodel).")
+          message("renv.lock is in sync.")

@@ -9,37 +9,39 @@ This code repository automatically & continuously maintains the G-TROPIC dataset
 
 In order to run the G-TROPIC backend pipeline locally, follow the below steps:
 
-1. Download [Docker Desktop](https://www.docker.com) if you don't already have it.[^1]
+1. Download the [Docker Desktop](https://www.docker.com) application if you don't already have it.[^1]
 
-[^1]: You can check whether you already have Docker installed by running `docker --version` in a terminal. If need be, download Docker Desktop and open the application, accepting defaults, and skip signing in if prompted (there is no need to make an account). This pipeline is run using Docker version 29.4.0, build 9d7ad9f.
+[^1]: When downloading Docker Desktop for the first time: open the application, accept the defaults, and skip signing in if prompted (there is no need to make an account). This pipeline is run using Docker version 29.4.0, build 9d7ad9f.
 
-2. Clone this repository and `cd` into it with:
+2. Launch the Docker Desktop application, open Settings, click on the "Resources" tab, and set "CPU limit" to 16, and "Memory Limit" to 32GB. Leave all other settings at their defaults. Click the "Apply & restart" button. Then quit the Docker Desktop app.
+
+3. Open a new terminal (important so it has the updated Docker settings from the above step). Clone this repository and `cd` into it with:
    ```bash
    git clone https://github.com/sparklabnyc/gtropic_backend
    cd gtropic_backend
    ```
 
-3. Build a production-ready docker image the pipeline will run on with:[^2]
+4. Build a production-ready docker image the pipeline will run on with:[^2]
    ```bash
    docker build --target prod -t \
-       gtropic-pipeline:"$(git rev-parse --short HEAD)" .
+       gtropic:"$(git rev-parse --short HEAD)" .
    ```
 
 [^2]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching.
 
-4. Run the pipeline with:[^3]
+5. Run the pipeline with:[^3]
    ```bash
    docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
        -v "$(pwd)/data:/project/data" \
        -v "$(pwd)/logs:/project/logs" \
-       gtropic-pipeline:"$(git rev-parse --short HEAD)"
+       gtropic:"$(git rev-parse --short HEAD)"
    ```
 
-[^3]: Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes. Whenever the Dockerfile or `renv.lock` changes, the Docker image needs to be rebuilt before running with `docker build -t gtropic-pipeline .`
+[^3]: Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes. Whenever the Dockerfile or `renv.lock` changes, the Docker image needs to be rebuilt before running.
 
-5. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~2 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip and 128GB of RAM.
+6. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~2 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip and 128GB of RAM.
 
-6. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images / containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands.
+7. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images / containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands.
 
 ## Developer tools
 
@@ -47,7 +49,7 @@ For maintainers of this repository, or for folks interested in contributing, bel
 
 - The dev image: Besides the production-ready Docker image, we also provide a development image for maintainers to use to quickly iterate on code. Build the dev image with:
   ```bash
-  docker build --target dev -t gtropic-pipeline:dev .
+  docker build --target dev -t gtropic:dev .
   ```
   And run the dev pipeline with:
   ```bash
@@ -56,8 +58,10 @@ For maintainers of this repository, or for folks interested in contributing, bel
       -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
       -v "$(pwd)/data:/project/data" \
       -v "$(pwd)/logs:/project/logs" \
-      gtropic-pipeline:dev
+      gtropic:dev
   ```
+
+- Checkout the [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for a list of useful Docker commands.
 
 - R: When running code locally and not using the Docker images, for maximum reproducibility, we maintain a virtual R environment using the [renv](https://rstudio.github.io/renv/articles/renv.html) package.[^4] As such, when [choosing a version of R to install](https://cran.r-project.org), ensure you match the version found in our [renv.lock](renv.lock) file.
 
@@ -75,7 +79,7 @@ For maintainers of this repository, or for folks interested in contributing, bel
   # now we can install Python packages to gtropic w/mamba/pip install
   ```
 
-[^4]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one capture in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore(exclude = 'stormwindmodel')` to sync your virtual R environment back up with the lock file.
+[^4]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one capture in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore()` to sync your virtual R environment back up with the lock file.
 
 - It is highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^5]
   ```bash
@@ -90,26 +94,22 @@ For maintainers of this repository, or for folks interested in contributing, bel
   ```bash
   # Sets up entire renv except for the stormwindmodel package
   # since this special attention
-  R -e "install.packages('renv'); renv::restore(exclude = 'stormwindmodel')"
+  R -e "install.packages('renv'); renv::restore()"
 
   # Installs the stormwindmodel package seperately to ensure correctness
   R -s -e " \
-      sha <- renv::lockfile_read('renv.lock')[['Packages']][['stormwindmodel']][['RemoteSha']]; \
       lib <- .libPaths()[1]; \
-      writeLines(sha, '/tmp/stormwindmodel_sha'); \
       writeLines(lib, '/tmp/renv_lib') \
     " \
-    && sha=$(cat /tmp/stormwindmodel_sha) \
+    && sha=$(cat .stormwindmodel_sha) \
     && lib=$(cat /tmp/renv_lib) \
     && curl -fsSL -o /tmp/stormwindmodel.tar.gz \
        "https://github.com/geanders/stormwindmodel/archive/${sha}.tar.gz" \
     && R CMD INSTALL --library="${lib}" /tmp/stormwindmodel.tar.gz \
-    && rm /tmp/stormwindmodel.tar.gz /tmp/stormwindmodel_sha /tmp/renv_lib
+    && rm /tmp/stormwindmodel.tar.gz /tmp/renv_lib
   ```
 
 [^6]: This may take a few minutes the first time you do this.
-
-- Checkout the [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for a list of useful Docker commands.
 
 For interactive development of the pipeline, use either the dev Docker image, or develop locally with RStudio using the project's `renv` environment and `gtropic` mamba/conda environment. Just make sure the Docker container's environment is updated to match the local development environment (keep track of system dependencies and finnicky R packages).
 

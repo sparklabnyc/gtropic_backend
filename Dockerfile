@@ -24,6 +24,7 @@ RUN mkdir -p renv
 # =============================================================================
 COPY renv.lock renv.lock
 COPY .Rprofile .Rprofile
+COPY .stormwindmodel_sha .stormwindmodel_sha
 COPY renv/activate.R renv/activate.R
 COPY renv/settings.json renv/settings.json
 
@@ -55,42 +56,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # =============================================================================
-# GITHUB CREDENTIALS
-# stormwindmodel (and any other GitHub-sourced packages in renv.lock) require
-# a personal access token to authenticate with the GitHub API during install.
-#
-# Pass your token at build time — never hard-code it here:
-#
-#   docker build --build-arg GITHUB_PAT=ghp_yourtoken -t gtropic-pipeline .
-#
-# The ARG is only available during the build; it is not baked into the final
-# image or exposed at runtime, so it is safe to pass this way.
-# =============================================================================
-# ARG GITHUB_PAT
-# ENV GITHUB_PAT=${GITHUB_PAT}
-
-# =============================================================================
 # RESTORE R PACKAGES
 # renv::restore() reads renv.lock and installs every R package at the exact
 # pinned version and source recorded there.
 # =============================================================================
-RUN R -s -e "renv::restore(exclude = 'stormwindmodel')"
+RUN R -s -e "renv::restore()"
 
-# Install stormwindmodel at the exact SHA pinned in renv.lock
+# Install stormwindmodel at the pinned SHA
+# List of SHAs: https://github.com/geanders/stormwindmodel/commits/master/
 # This must be done separately from the rest of the restoration since
 # The stormwindmodel package is finnicky to install
 RUN R -s -e " \
-      sha <- renv::lockfile_read('renv.lock')[['Packages']][['stormwindmodel']][['RemoteSha']]; \
       lib <- .libPaths()[1]; \
-      writeLines(sha, '/tmp/stormwindmodel_sha'); \
       writeLines(lib, '/tmp/renv_lib') \
     " \
-    && sha=$(cat /tmp/stormwindmodel_sha) \
+    && sha=$(cat .stormwindmodel_sha) \
     && lib=$(cat /tmp/renv_lib) \
     && curl -fsSL -o /tmp/stormwindmodel.tar.gz \
        "https://github.com/geanders/stormwindmodel/archive/${sha}.tar.gz" \
     && R CMD INSTALL --library="${lib}" /tmp/stormwindmodel.tar.gz \
-    && rm /tmp/stormwindmodel.tar.gz /tmp/stormwindmodel_sha /tmp/renv_lib
+    && rm /tmp/stormwindmodel.tar.gz /tmp/renv_lib
+
+RUN R -s -e "renv::snapshot(prompt = FALSE)"
 
 # =============================================================================
 # PYTHON DEPENDENCIES

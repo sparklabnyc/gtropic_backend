@@ -23,7 +23,7 @@ parser <- ArgumentParser(
 parser$add_argument(
   "--chunk_size",
   type = "integer",
-  default = 1000L,
+  default = 2000L,
   metavar = "N",
   help = paste(
     "Number of ADM2 polygons processed per chunk during raster extraction.",
@@ -116,6 +116,7 @@ process_year <- function(
   output_dir,
   chunk_size
 ) {
+  options(exactextractr.progress = FALSE)
   terra::terraOptions(progress = 0)
   # Load raster
   pop_raster <- terra::rast(pop_file)
@@ -212,10 +213,36 @@ if (num_workers > 1L) {
   log_info("using 1 worker (sequential)")
 }
 
-# Run in parallel with progress bar --------------------------------------------
-future_walk(pending_files, function(pop_file) {
-  process_year(pop_file, adm2_geojson, geo_centers, output_dir, chunk_size)
+# Run in parallel --------------------------------------------------------------
+results <- future_map(pending_files, function(pop_file) {
+  year <- get_year_from_path(pop_file)
+  tryCatch(
+    {
+      process_year(pop_file, adm2_geojson, geo_centers, output_dir, chunk_size)
+      list(year = year, ok = TRUE, error = NULL)
+    },
+    error = function(e) {
+      list(year = year, ok = FALSE, error = conditionMessage(e))
+    }
+  )
 }, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
-plan(sequential)
-log_info("centroid calculation complete")
+# Log from main process
+walk(results, function(r) {
+  if (r$ok) {
+    log_info("year {r$year} complete")
+  } else {
+    log_error("year {r$year} failed: {r$error}")
+  }
+})
+
+failed <- Filter(function(r) !r$ok, results)
+if (length(failed) > 0) {
+  failed_years <- sapply(failed, `[[`, "year")
+  log_error(
+    "{length(failed)} year(s) failed: {paste(failed_years, collapse = ', ')}"
+  )
+  quit(status = 1)
+} else {
+  log_info("centroid calculation completed for all years")
+}

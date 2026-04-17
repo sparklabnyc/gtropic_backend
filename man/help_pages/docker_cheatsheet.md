@@ -8,7 +8,7 @@
 # --build-arg GITHUB_PAT=<your_token_here>
 # If build seems stale, rebuild with --no-cache
 docker build --target prod -t \
-    gtropic-pipeline:"$(git rev-parse --short HEAD)" .
+    gtropic:"$(git rev-parse --short HEAD)" .
 
 # Run the gtropic production-ready pipeline
 # --dns flags speed up curl data downloads
@@ -17,10 +17,10 @@ docker build --target prod -t \
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
-    gtropic-pipeline:"$(git rev-parse --short HEAD)"
+    gtropic:"$(git rev-parse --short HEAD)"
 
 # Build the gtropic development pipeline image
-docker build --target dev -t gtropic-pipeline:dev .
+docker build --target dev -t gtropic:dev .
 
 # Run the gtropic development pipeline:
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
@@ -28,7 +28,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
-    gtropic-pipeline:dev
+    gtropic:dev
 
 # Start a container but override entrypoint to drop into shell instead.
 # Useful for debugging the image interactively.
@@ -39,12 +39,12 @@ docker run --name debug -it \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
     --entrypoint bash \
-    gtropic-pipeline:dev
+    gtropic:dev
 
 # List all Docker containers (shows ID, image, status, name)
 # -a displays all containers, even those that have stopped
-# --filter only shows containers built from the gtropic-pipeline Docker image
-docker ps -a --filter ancestor=gtropic-pipeline:latest
+# --filter only shows containers built from the gtropic Docker image
+docker ps -a --filter ancestor=gtropic:latest
 
 # Open a new shell in a running container (useful for debugging)
 docker exec -it <container_id> bash

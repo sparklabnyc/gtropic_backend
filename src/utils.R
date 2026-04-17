@@ -1,7 +1,6 @@
 suppressPackageStartupMessages({
   library(here)
   library(logger)
-  library(progressr)
 })
 
 # -------- Setup filepaths --------
@@ -53,40 +52,4 @@ init_logging <- function(script_id) {
       # No muffling here — error propagates and halts execution as normal
     }
   )
-}
-
-# -------- Setup progressbars --------
-# Pick a progress handler based on whether stdout is a real terminal or has
-# been redirected to a file/pipe.
-#   Rscript script.R            -> stdout is a TTY -> ASCII bar on stderr
-#   Rscript script.R > log.txt 2>&1 -> same plain lines, captured in log
-handler_stdout_log <- function(...) {
-  reporter <- local({
-    n <- NULL
-    list(
-      initiate = function(config, state, progression, ...) {
-        n <<- config$max_steps
-        log_info("     [start] {n} files to write")
-        flush(stdout())
-      },
-      update = function(config, state, progression, ...) {
-        log_info("     [{state$step}/{n}] {progression$message}")
-        flush(stdout())
-      },
-      finish = function(config, state, progression, ...) {
-        log_info("     [done]  {state$step}/{n} files written")
-      }
-    )
-  })
-  progressr::make_progression_handler("stdout_log", reporter, ...)
-}
-
-# progressr is disabled by default in non-interactive (Rscript) sessions.
-# This must be set before any handlers() call.
-options(progressr.enable = TRUE)
-handlers(global = TRUE)
-if (isatty(stdout())) {
-  handlers("txtprogressbar")
-} else {
-  handlers(handler_stdout_log)
 }

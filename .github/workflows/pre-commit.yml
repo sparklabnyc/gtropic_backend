@@ -12,11 +12,9 @@ on:
   pull_request:
     branches:
       - main
-      - lgc-review
   push:
     branches:
       - main
-      - lgc-review
   # Also allow manually triggering this check from the GitHub Actions UI
   workflow_dispatch:
 
