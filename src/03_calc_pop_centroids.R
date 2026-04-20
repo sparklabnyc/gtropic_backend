@@ -228,7 +228,7 @@ results <- future_map(pending_files, function(pop_file) {
 }, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
 # Log from main process
-walk(results, function(r) {
+purrr::walk(results, function(r) {
   if (r$ok) {
     log_info("year {r$year} complete")
   } else {
