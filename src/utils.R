@@ -1,6 +1,7 @@
 suppressPackageStartupMessages({
   library(here)
   library(logger)
+  library(jsonlite)
 })
 
 # -------- Setup filepaths --------
@@ -17,20 +18,41 @@ get_year_from_path <- function(path) {
   year
 }
 
-# -------- Setup logger --------
-level_emoji <- c(
-  TRACE = "🔍",
-  DEBUG = "🐛",
-  INFO  = "ℹ️",
-  WARN  = "⚠️",
-  ERROR = "❌",
-  FATAL = "💀"
+read_json <- function(file_path, required_fields = c()) {
+  config <- fromJSON(file_path)
+  if (length(required_fields) > 0) {
+    missing <- setdiff(required_fields, names(config))
+    if (length(missing) > 0) {
+      stop(paste(
+        "Missing required config fields:",
+        paste(missing, collapse = ", ")
+      ))
+    }
+  }
+  config
+}
+
+log_config <- read_json(
+  here("logging_config.json"),
+  required_fields = c("level_emojis", "time_format", "time_zone")
 )
 
+level_emoji <- c(
+  TRACE = log_config[["level_emojis"]][["trace"]],
+  DEBUG = log_config[["level_emojis"]][["debug"]],
+  INFO = log_config[["level_emojis"]][["info"]],
+  WARN = log_config[["level_emojis"]][["warning"]],
+  ERROR = log_config[["level_emojis"]][["error"]],
+  FATAL = log_config[["level_emojis"]][["fatal"]]
+)
+# -------- Setup logger --------
 init_logging <- function(script_id) {
+  time_format <- log_config[["time_format"]]
+  time_zone <- log_config[["time_zone"]]
+
   log_layout(layout_glue_generator(
     format = paste0(
-      "{format(time, '%Y-%m-%d %H:%M:%S', tz = 'America/New_York')} ",
+      "{format(time, '", time_format, "', tz = '", time_zone, "')} ",
       "{level_emoji[level]} [",
       script_id,
       "] {msg}"
