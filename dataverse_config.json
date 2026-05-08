@@ -1,7 +1,11 @@
 {
-  "base_url": "https://dataverse.harvard.edu",
+  "_comment": "This file is tracked in git as a placeholder template but is listed in .gitignore so local changes (e.g. real API tokens) are never accidentally committed. To update the file's structure (e.g. add a new field), edit with placeholder values then force-add, commit, and push: git add --force dataverse_config.json && git commit -m 'Update dataverse_config.json template' && git push",
   "api_token": "PLACE_API_TOKEN_HERE",
-  "dataverse_alias": "PLACE_DATAVERSE_ALIAS_HERE",
-  "master_doi": "PLACE_MASTER_DOI_HERE",
+  "base_url": "https://dataverse.harvard.edu",
+  "contact_affiliation": "PLACE CONTACT'S INSTITUTION NAME HERE",
+  "contact_email": "email_address@institution.edu",
+  "contact_name": "Last Name, First Name",
+  "dataverse_alias": "PLACE DATAVERSE ALIAS HERE",
+  "master_doi": "doi:10.7910/DVN/XXXXXXX",
   "year_dataset_title_template": "G-TROPIC: {year}"
 }
