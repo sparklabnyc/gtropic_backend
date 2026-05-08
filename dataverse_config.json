@@ -1,0 +1,7 @@
+{
+  "base_url": "https://dataverse.harvard.edu",
+  "api_token": "PLACE_API_TOKEN_HERE",
+  "dataverse_alias": "PLACE_DATAVERSE_ALIAS_HERE",
+  "master_doi": "PLACE_MASTER_DOI_HERE",
+  "year_dataset_title_template": "G-TROPIC: {year}"
+}

@@ -5,3 +5,6 @@
 .DS_Store
 data/
 logs/
+.positai
+__pycache__/
+dataverse_config.json

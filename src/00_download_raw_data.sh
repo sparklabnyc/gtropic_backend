@@ -4,25 +4,32 @@
 # =============================================================================
 set -euo pipefail
 
-export TZ='America/New_York'
-log() { echo "$(date '+%Y-%m-%d %H:%M:%S') ℹ️ [00] $*"; }
+# Move to the repo root regardless of where this script is called from
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+# Read in logging config
+LOGGING_CONFIG="logging_config.json"
+INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
+TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
+TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
+export TZ
+
+# Define logging fn
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [00] $*"; }
 
 # Helper fn to print pretty headers
 print_header() {
     local text=" $1 "
     local char="${2:-=}"
     local pad=$(( (80 - ${#text}) / 2 ))
-    printf "%s ℹ️ [00]" "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf "%s $INFO_LEVEL_EMOJI [00]" "$(date +"$TIME_FORMAT")"
     printf '%*s' "$pad" '' | tr ' ' "$char"
     printf '%s' "$text"
     printf '%*s\n' $(( 80 - pad - ${#text} )) '' | tr ' ' "$char"
 }
 
 print_header "Beginning G-TROPIC Raw Data Download" "-"
-
-# Move to the repo root regardless of where this script is called from
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_ROOT"
 
 # Create data dirs if needed & move to raw dir
 mkdir -p data/raw/GHSL_POP data/intermediate data/final
