@@ -80,7 +80,7 @@ class EmojiFormatter(logging.Formatter):
 
 def init_logging(
     script_id,
-    consolelevel=logging.DEBUG,
+    consolelevel=logging.INFO,
 ):
     """
     Configure application-wide logging
