@@ -67,7 +67,7 @@ if (args$num_workers > max_workers) {
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-precip_csv_dir <- here(int_dir, "06_precip_by_adm2")
+precip_csv_dir <- here("data", "processed", "precip")
 output_dir     <- here(final_dir, "07_precip_exposure_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 

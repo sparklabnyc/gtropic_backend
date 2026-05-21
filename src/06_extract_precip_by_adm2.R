@@ -76,7 +76,7 @@ num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 precip_nc_dir <- here(raw_dir, "era5_precip")
-output_dir    <- here(int_dir, "06_precip_by_adm2")
+output_dir    <- here("data", "processed", "precip")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
@@ -92,7 +92,7 @@ precip_csv_path <- function(current_date) {
   here(
     output_dir,
     format(current_date, "%Y"),
-    sprintf("%s.csv", format(current_date, "%Y_%m_%d"))
+    sprintf("precip_%s.csv", format(current_date, "%Y_%m_%d"))
   )
 }
 
