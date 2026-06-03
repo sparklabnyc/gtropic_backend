@@ -82,5 +82,14 @@ else
     curl -L -O "https://ourworldindata.org/grapher/who-regions.csv?v=1&csvType=full&useColumnShortNames=false"
 fi
 
+print_header "Step 6/4: Downloading Groundsource flood data" "-"
+cd "$REPO_ROOT/data/raw"
+
+if [[ -f "groundsource_2026.parquet" ]]; then
+    log " * Skipping (data/raw/groundsource_2026.parquet already exists)."
+else
+    curl -L -O "https://zenodo.org/records/18647054/files/groundsource_2026.parquet"
+fi
+
 cd "$REPO_ROOT"
 print_header "All downloads completed. Goodbye!" "-"
