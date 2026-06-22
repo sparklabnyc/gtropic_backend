@@ -94,7 +94,7 @@ max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(final_dir, "07_wr_wind_exposure_data")
+output_dir <- here(final_dir, "05_wr_wind_exposure_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Constants --------------------------------------------------------------------
@@ -255,9 +255,9 @@ gen_wr_track_data <- function(centroid_file) {
   post_count <- length(keep_ids)
   dropped_count <- pre_count - post_count
   if (dropped_count > 0) {
-    log_warn(paste0(
-      "  * Skipping ", dropped_count,
-      " storm(s) with no reported wind radii for {year}."
+    log_warn(paste(
+      "  * Skipping {dropped_count} storm(s)",
+      "w/o reported wind radii for {year}."
     ))
   }
 
@@ -299,7 +299,8 @@ gen_wr_track_data <- function(centroid_file) {
         tibble::as_tibble(stats::setNames(
           lapply(wr_cols_tidy, function(col) {
             y <- d[[col]]
-            if (all(is.na(y))) {
+            non_na_count <- sum(!is.na(y))
+            if (non_na_count < 2) {
               rep(0, length(nt))
             } else {
               approx(x = d$track_time_simple, y = y, xout = nt, rule = 2)$y
@@ -344,7 +345,7 @@ gen_wr_track_data <- function(centroid_file) {
       cosf <- max(cos(max(abs(slat)) * deg2rad), 0.1)
       lon_buf <- deg_buf / cosf
       cand <- cand[cand$glon >= (min(slon) - lon_buf) &
-        cand$glon <= (max(slon) + lon_buf), ]
+                     cand$glon <= (max(slon) + lon_buf), ]
     }
     if (nrow(cand) == 0) {
       return(NULL)
