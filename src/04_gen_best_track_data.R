@@ -92,7 +92,8 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
     usa_atcf_id = USA_ATCF_ID
   ) |>
   select(
-    unique_identifier, storm_id, usa_atcf_id, start_year, date, latitude, longitude, wind
+    unique_identifier, storm_id, usa_atcf_id,
+    start_year, date, latitude, longitude, wind
   ) |>
   na.omit()
 
