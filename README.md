@@ -21,7 +21,9 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
    cd gtropic_backend
    ```
 
-4. Build a production-ready docker image the pipeline will run on with:[^2]
+4. Edit the [dataverse_config.json](dataverse_config.json) file with the G-TROPIC credentials. ❗ **NOTE THIS SHOULD NEVER BE COMMITTED TO GITHUB AS THESE DETAILS ARE PRIVATE** ❗
+
+5. Build a production-ready docker image the pipeline will run on with:[^2]
    ```bash
    docker build --target prod -t \
        gtropic:"$(git rev-parse --short HEAD)" .
@@ -29,19 +31,20 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
 
 [^2]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching, but there is also no need to rebuild the image unless changes have been made to any of the following files since your last build: `renv.lock`, `.Rprofile`, `.stormwindmodel_sha`, `renv/activate.R`, `renv/settings.json`, `Dockerfile`, `.dockerignore`, `run_gtropic_pipeline.sh`, or any of the `src/` files.
 
-5. Run the pipeline with:[^3]
+6. Run the pipeline with:[^3]
    ```bash
    docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
        -v "$(pwd)/data:/project/data" \
        -v "$(pwd)/logs:/project/logs" \
        gtropic:"$(git rev-parse --short HEAD)"
    ```
+   ❗ **Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.** ❗
 
-[^3]: Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
+[^3]: If the pipeline crashes, check to see if it is an out-of-memory (OOM) error. If so, the easiest fix will be to reduce the number of CPUs you allow Docker to 8 rather than 16. If the OOM error persists, then increase the available RAM to e.g. 128GB.
 
-6. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
+7. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-7. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
+8. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
 
 ## Developer tools
 
