@@ -148,8 +148,7 @@ gen_track_data <- function(centroid_file) {
     rename(gridid = shapeID, glat = weighted_y, glon = weighted_x) |>
     select(gridid, glat, glon)
 
-  log_info("  * Filtering out storms w/only 1 obs...")
-  # Filter out storms w/only 1 obs, since can't be interpolated/modeled
+  log_info("  * Filtering storms (>= 2 obs, >=1 wind radius for {year})...")
   hurr_tracks_sub <- ibtracs_df |>
     filter(start_year == year) |>
     group_by(unique_identifier) |>
@@ -157,7 +156,6 @@ gen_track_data <- function(centroid_file) {
     ungroup()
 
   log_info("  * Interpolating storm tracks to every 15min...")
-  # Interpolate storm tracks to every 15min
   hurr_tracks_interp <- hurr_tracks_sub |>
     mutate(date_time = ymd_hm(date)) |>
     group_by(unique_identifier) |>
@@ -328,7 +326,6 @@ gen_track_data <- function(centroid_file) {
 }
 
 # Build & filter jobs ----------------------------------------------------------
-# Skip already existing files
 already_done <- vapply(centroid_files, function(f) {
   file.exists(here(output_dir, paste0(get_year_from_path(f), ".parquet")))
 }, logical(1))
@@ -340,6 +337,5 @@ log_info(
 log_info("{length(pending_files)} files to generate")
 
 # Run with progress bar --------------------------------------------------------
-purrr::walk(pending_files, \(f) {
-  gen_track_data(f)
-})
+purrr::walk(pending_files, gen_track_data)
+log_info("wind exposure data generation complete.")
