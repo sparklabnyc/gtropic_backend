@@ -9,7 +9,7 @@ from utils import (
 import logging
 
 # %% Logging
-init_logging("05")
+init_logging("09")
 
 # %% Smoke test
 client = DataverseClient(ROOT_DIR / "dataverse_config.json")
