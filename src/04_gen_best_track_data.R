@@ -75,9 +75,12 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
     USA_LON = col_double(),
     USA_WIND = col_double()
   )) |>
+  group_by(SID) |>
+  mutate(start_year = year(min(ISO_TIME))) |>
+  ungroup() |>
   mutate(
     storm_id = paste0(
-      tools::toTitleCase(tolower(NAME)), "-", substr(ISO_TIME, 1, 4)
+      tools::toTitleCase(tolower(NAME)), "-", SEASON
     ),
     date = format(ISO_TIME, "%Y%m%d%H%M")
   ) |>
@@ -89,7 +92,8 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
     usa_atcf_id = USA_ATCF_ID
   ) |>
   select(
-    unique_identifier, storm_id, usa_atcf_id, date, latitude, longitude, wind
+    unique_identifier, storm_id, usa_atcf_id,
+    start_year, date, latitude, longitude, wind
   ) |>
   na.omit()
 
@@ -147,7 +151,7 @@ gen_track_data <- function(centroid_file) {
   log_info("  * Filtering out storms w/only 1 obs...")
   # Filter out storms w/only 1 obs, since can't be interpolated/modeled
   hurr_tracks_sub <- ibtracs_df |>
-    filter(as.numeric(substr(date, 1, 4)) == year) |>
+    filter(start_year == year) |>
     group_by(unique_identifier) |>
     filter(n() >= 2) |>
     ungroup()
