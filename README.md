@@ -21,7 +21,9 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
    cd gtropic_backend
    ```
 
-4. Edit the [dataverse_config.json](dataverse_config.json) file with the G-TROPIC credentials. ❗ **NOTE THIS SHOULD NEVER BE COMMITTED TO GITHUB AS THESE DETAILS ARE PRIVATE** ❗
+4. Edit the [dataverse_config.json](dataverse_config.json) file with the G-TROPIC credentials.
+   > [!CAUTION]
+   > THESE EDITS SHOULD NEVER BE COMMITTED TO GITHUB AS THESE DETAILS ARE PRIVATE
 
 5. Build a production-ready docker image the pipeline will run on with:[^2]
    ```bash
@@ -38,7 +40,8 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
        -v "$(pwd)/logs:/project/logs" \
        gtropic:"$(git rev-parse --short HEAD)"
    ```
-   ❗ **Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.** ❗
+   > [!CAUTION]
+   > Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
 
 [^3]: If the pipeline crashes, check to see if it is an out-of-memory (OOM) error. If so, the easiest fix will be to reduce the number of CPUs you allow Docker to 8 rather than 16. If the OOM error persists, then increase the available RAM to e.g. 128GB.
 
@@ -155,6 +158,8 @@ For interactive development of the pipeline, use either the dev Docker image, or
 
 ```bash
 gtropic_backend/
+# Harvard Dataverse config:
+├── dataverse_config.json             # NEVER COMMIT EDITS: private hdv details go here
 # Docker config:
 ├── .dockerignore                     # Files excluded from Docker build context
 ├── Dockerfile                        # Instructions to build the project’s Docker image
