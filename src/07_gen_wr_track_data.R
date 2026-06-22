@@ -10,7 +10,8 @@
 # hurricaneexposuredata docs it is a banded step function:
 #   * peak wind takes only {0, 34, 50, 64} kt, by which wind-radius ring the
 #     point falls inside (in its geographic quadrant);
-#   * duration = minutes with sustained wind >= 34 kt (time inside the r34 ring).
+#   * duration = minutes with sustained wind >= 34 kt
+#     (time inside the r34 ring).
 # That reproduces here in a few vectorized lines, so the C dependency is gone.
 #
 # Algorithm, per storm, per 15-min step, per candidate ADM2 centroid:
@@ -97,10 +98,10 @@ output_dir <- here(final_dir, "07_wr_wind_exposure_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Constants --------------------------------------------------------------------
-R_EARTH_KM <- 6371.0088
-KM_PER_NMILE <- 1.852
-DEG2RAD <- pi / 180
-STEP_MIN <- 15L # interpolation step (0.25 h)
+r_earth_km <- 6371.0088
+km_per_nmile <- 1.852
+deg2rad <- pi / 180
+step_min <- 15L # interpolation step (0.25 h)
 
 # Wind-radii column names ------------------------------------------------------
 wr_cols <- c(
@@ -118,8 +119,9 @@ natural_spline <- function(x, y, xout) {
 # Load IBTrACS (with wind radii) ----------------------------------------------
 log_info("Reading IBTrACS data (with wind radii)...")
 ibtracs_path <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv")
-ibtracs_col_names <- read_csv(ibtracs_path, n_max = 0, show_col_types = FALSE) |>
-  names()
+ibtracs_col_names <- read_csv(
+  ibtracs_path, n_max = 0, show_col_types = FALSE
+) |> names()
 
 wr_coltypes <- rep(list(col_double()), length(wr_cols))
 names(wr_coltypes) <- wr_cols
@@ -221,7 +223,7 @@ gen_wr_track_data <- function(centroid_file) {
     invisible(NULL)
   }
 
-  log_info("  * Filtering IBTRACS storms (>= 2 obs, at least 1 wind radius for {year})...")
+  log_info("  * Filtering storms (>= 2 obs, >=1 wind radius for {year})...")
   storms_year <- ibtracs_df |>
     filter(as.numeric(substr(date, 1, 4)) == year) |>
     group_by(unique_identifier) |>
@@ -260,7 +262,7 @@ gen_wr_track_data <- function(centroid_file) {
     return(write_empty())
   }
 
-  log_info("  * Interpolating storm tracks and wind radii to 15-min intervals...")
+  log_info("  * Interpolating tracks and wind radii to 15min intervals...")
   tracks_interp <- storms_year |>
     mutate(date_time = ymd_hm(date)) |>
     distinct(unique_identifier, date_time, .keep_all = TRUE) |>
@@ -329,11 +331,13 @@ gen_wr_track_data <- function(centroid_file) {
     deg_buf <- max_storm_dist_km / 111 # ~km per degree latitude
     lat_lo <- min(slat) - deg_buf
     lat_hi <- max(slat) + deg_buf
-    cand <- adm2_points[adm2_points$glat >= lat_lo & adm2_points$glat <= lat_hi, ]
+    cand <- adm2_points[
+      adm2_points$glat >= lat_lo & adm2_points$glat <= lat_hi,
+    ]
     # longitude box only when the track doesn't span the dateline; widen by
     # 1/cos(lat) so it stays a safe superset at higher latitudes.
     if ((max(slon) - min(slon)) < 180) {
-      cosf <- max(cos(max(abs(slat)) * DEG2RAD), 0.1)
+      cosf <- max(cos(max(abs(slat)) * deg2rad), 0.1)
       lon_buf <- deg_buf / cosf
       cand <- cand[cand$glon >= (min(slon) - lon_buf) &
                      cand$glon <= (max(slon) + lon_buf), ]
@@ -341,54 +345,64 @@ gen_wr_track_data <- function(centroid_file) {
     if (nrow(cand) == 0) return(NULL)
 
     m <- nrow(cand)
-    glat_r <- cand$glat * DEG2RAD
-    glon_r <- cand$glon * DEG2RAD
+    glat_r <- cand$glat * deg2rad
+    glon_r <- cand$glon * deg2rad
     sin_glat <- sin(glat_r)
     cos_glat <- cos(glat_r)
 
     # quadrant radii vectors over time (nautical miles)
-    r34_ne <- st$interp_usa_r34_ne; r34_se <- st$interp_usa_r34_se
-    r34_sw <- st$interp_usa_r34_sw; r34_nw <- st$interp_usa_r34_nw
-    r50_ne <- st$interp_usa_r50_ne; r50_se <- st$interp_usa_r50_se
-    r50_sw <- st$interp_usa_r50_sw; r50_nw <- st$interp_usa_r50_nw
-    r64_ne <- st$interp_usa_r64_ne; r64_se <- st$interp_usa_r64_se
-    r64_sw <- st$interp_usa_r64_sw; r64_nw <- st$interp_usa_r64_nw
+    r34_ne <- st$interp_usa_r34_ne
+    r34_se <- st$interp_usa_r34_se
+    r34_sw <- st$interp_usa_r34_sw
+    r34_nw <- st$interp_usa_r34_nw
+    r50_ne <- st$interp_usa_r50_ne
+    r50_se <- st$interp_usa_r50_se
+    r50_sw <- st$interp_usa_r50_sw
+    r50_nw <- st$interp_usa_r50_nw
+    r64_ne <- st$interp_usa_r64_ne
+    r64_se <- st$interp_usa_r64_se
+    r64_sw <- st$interp_usa_r64_sw
+    r64_nw <- st$interp_usa_r64_nw
 
     peak <- numeric(m)            # peak band, kt
-    dur_steps <- integer(m)       # #steps with sustained wind >= 34 kt
+    dur_steps <- integer(m)       # steps with sustained wind >= 34 kt
     min_d <- rep(Inf, m)          # closest distance, km
     min_t <- rep(NA_integer_, m)  # step index of closest approach
 
     for (t in seq_len(n_steps)) {
-      slat_t <- slat[t] * DEG2RAD
-      slon_t <- slon[t] * DEG2RAD
+      slat_t <- slat[t] * deg2rad
+      slon_t <- slon[t] * deg2rad
       dlat <- glat_r - slat_t
       dlon <- glon_r - slon_t
 
       # haversine distance (km)
       a <- sin(dlat / 2)^2 + cos(slat_t) * cos_glat * sin(dlon / 2)^2
-      d_km <- 2 * R_EARTH_KM * asin(pmin(1, sqrt(a)))
-      d_nmi <- d_km / KM_PER_NMILE
+      d_km <- 2 * r_earth_km * asin(pmin(1, sqrt(a)))
+      d_nmi <- d_km / km_per_nmile
 
       # initial bearing storm -> centroid, degrees [0, 360)
       y <- sin(dlon) * cos_glat
       x <- cos(slat_t) * sin_glat - sin(slat_t) * cos_glat * cos(dlon)
-      brg <- (atan2(y, x) / DEG2RAD) %% 360
+      brg <- (atan2(y, x) / deg2rad) %% 360
       quad <- findInterval(brg, c(0, 90, 180, 270)) # 1 NE,2 SE,3 SW,4 NW
 
-      r34 <- ifelse(quad == 1L, r34_ne[t],
-              ifelse(quad == 2L, r34_se[t],
-               ifelse(quad == 3L, r34_sw[t], r34_nw[t])))
-      r50 <- ifelse(quad == 1L, r50_ne[t],
-              ifelse(quad == 2L, r50_se[t],
-               ifelse(quad == 3L, r50_sw[t], r50_nw[t])))
-      r64 <- ifelse(quad == 1L, r64_ne[t],
-              ifelse(quad == 2L, r64_se[t],
-               ifelse(quad == 3L, r64_sw[t], r64_nw[t])))
+      r34 <- ifelse(
+        quad == 1L, r34_ne[t],
+        ifelse(quad == 2L, r34_se[t], ifelse(quad == 3L, r34_sw[t], r34_nw[t]))
+      )
+      r50 <- ifelse(
+        quad == 1L, r50_ne[t],
+        ifelse(quad == 2L, r50_se[t], ifelse(quad == 3L, r50_sw[t], r50_nw[t]))
+      )
+      r64 <- ifelse(
+        quad == 1L, r64_ne[t],
+        ifelse(quad == 2L, r64_se[t], ifelse(quad == 3L, r64_sw[t], r64_nw[t]))
+      )
 
-      band <- ifelse(d_nmi <= r64, 64,
-               ifelse(d_nmi <= r50, 50,
-                ifelse(d_nmi <= r34, 34, 0)))
+      band <- ifelse(
+        d_nmi <= r64, 64,
+        ifelse(d_nmi <= r50, 50, ifelse(d_nmi <= r34, 34, 0))
+      )
 
       peak <- pmax(peak, band)
       dur_steps <- dur_steps + (d_nmi <= r34)
@@ -402,9 +416,9 @@ gen_wr_track_data <- function(centroid_file) {
 
     data.frame(
       adm2_id = cand$gridid[keep],
-      vmax_sust = peak[keep] * 0.5144,            # kt -> m/s
+      vmax_sust = peak[keep] * 0.5144,            # kt to m/s
       vmax_gust = peak[keep] * 0.5144 * 1.49,     # + gust factor
-      sust_dur = dur_steps[keep] * STEP_MIN,      # minutes >= 34 kt
+      sust_dur = dur_steps[keep] * step_min,      # minutes >= 34 kt
       storm_dist = min_d[keep],                   # km, closest approach
       closest_date = st$date[min_t[keep]],
       storm_id = this_storm,
@@ -427,7 +441,9 @@ gen_wr_track_data <- function(centroid_file) {
   winds_parallel <- storms |>
     future_map(
       calc_storm_wr_winds,
-      .options = furrr_options(seed = TRUE, packages = c("stats", "dplyr", "purrr")),
+      .options = furrr_options(
+        seed = TRUE, packages = c("stats", "dplyr", "purrr")
+      ),
       .progress = FALSE
     )
   if (all(sapply(winds_parallel, is.null))) {
