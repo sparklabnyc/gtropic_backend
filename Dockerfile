@@ -40,6 +40,7 @@ COPY renv/settings.json renv/settings.json
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     curl \
+    jq \
     libcurl4-openssl-dev \
     libssl-dev \
     gdal-bin \
@@ -52,7 +53,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxml2-dev \
     libfontconfig1-dev \
     pkg-config \
+    # rocker/r-ver:4.5.3 is built on Ubuntu 24.04.4 (Noble Numbat)
+    # which ships Python 3.12.3 via apt.
     python3 \
+    python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
 # =============================================================================
@@ -79,15 +83,24 @@ RUN R -s -e " \
 
 # =============================================================================
 # PYTHON DEPENDENCIES
-# Copy requirements.txt and install Python packages via pip.
-# Like renv.lock for R, requirements.txt should pin exact versions:
-#   pandas==2.2.1
-#   numpy==1.26.4
-# Generate it with: pip freeze > requirements.txt
-# If you have no Python dependencies yet, you can comment this block out.
+# Copy lockfiles before source code so Docker can cache the install layer
+# As long as requirements.txt doesn't change, Docker reuses the cached
+# pip install layer even when your .py scripts change, exactly like
+# the above renv setup.
+
+# The --require-hashes flag tells pip to verify every package against its
+# SHA-256 before installing — this is the Python equivalent of what renv
+# does with its checksums.
 # =============================================================================
-# COPY requirements.txt requirements.txt
-# RUN pip3 install --no-cache-dir -r requirements.txt
+COPY requirements.in requirements.in
+COPY requirements.txt requirements.txt
+RUN pip3 install --no-cache-dir --require-hashes -r requirements.txt
+
+# =============================================================================
+# HARVARD DATAVERSE CONFIG FILE
+# Needed by script 09
+# =============================================================================
+COPY dataverse_config.json dataverse_config.json
 
 # =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES

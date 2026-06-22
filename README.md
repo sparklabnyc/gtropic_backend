@@ -1,7 +1,7 @@
 # gtropic backend <img src="man/figures/draft_symbol.jpeg" align="right" width="170" alt="" />
 ![Docker](https://img.shields.io/badge/docker-29.4.0-blue?logo=docker&logoColor=white)
 ![R](https://img.shields.io/badge/R-4.5.3-blue?logo=r&logoColor=white)
-![Python](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.12.3-blue?logo=python&logoColor=white)
 
 This code repository automatically & continuously maintains the G-TROPIC dataset: global tropical storm exposure data at ADM2-level resolution for all storms from 1980 to the present, published to the Harvard Dataverse.
 
@@ -21,7 +21,11 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
    cd gtropic_backend
    ```
 
-4. Build a production-ready docker image the pipeline will run on with:[^2]
+4. Edit the [dataverse_config.json](dataverse_config.json) file with the G-TROPIC credentials.
+> [!CAUTION]
+> **These edits should never be committed to GitHub as the details are private to the G-TROPIC team.**
+
+5. Build a production-ready docker image the pipeline will run on with:[^2]
    ```bash
    docker build --target prod -t \
        gtropic:"$(git rev-parse --short HEAD)" .
@@ -29,19 +33,21 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
 
 [^2]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching, but there is also no need to rebuild the image unless changes have been made to any of the following files since your last build: `renv.lock`, `.Rprofile`, `.stormwindmodel_sha`, `renv/activate.R`, `renv/settings.json`, `Dockerfile`, `.dockerignore`, `run_gtropic_pipeline.sh`, or any of the `src/` files.
 
-5. Run the pipeline with:[^3]
+6. Run the pipeline with:[^3]
    ```bash
    docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
        -v "$(pwd)/data:/project/data" \
        -v "$(pwd)/logs:/project/logs" \
        gtropic:"$(git rev-parse --short HEAD)"
    ```
+> [!CAUTION]
+> Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
 
-[^3]: Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
+[^3]: If the pipeline crashes, check to see if it is an out-of-memory (OOM) error. If so, the easiest fix will be to reduce the number of CPUs you allow Docker to 8 rather than 16. If the OOM error persists, then increase the available RAM to e.g. 128GB.
 
-6. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
+7. As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-7. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
+8. Clean up: there shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
 
 ## Developer tools
 
@@ -69,30 +75,63 @@ For maintainers of this repository, or for folks interested in contributing, bel
 
 [^5]: With [renv](https://rstudio.github.io/renv/index.html), anytime you add or remove package dependencies for the gtropic project, you can call `renv::snapshot()` inside R to update the `renv.lock` file that contains the information needed for other users to reconstruct the exact R environment. Then stage and commit `renv.lock` along with your code changes. The pre-commit hooks & GHA workflows used in this repository will block your commit if you forget. You can call `renv::status()` occassionally to confirm nothing is out of sync with your environment and the one captured in the lock file. If you are pulling in changes to the `renv.lock` file, simply re-run `renv::restore()` to sync your virtual R environment back up with the lock file.
 
-- Python: We recommend using [mamba](https://mamba.readthedocs.io/en/latest/installation/mamba-installation.html) to set up a `gtropic` specific Python virtual environment. To install mamba on macOS/Linux and set up a `gtropic` environment, run:
+- Python: We recommend using [mamba](https://mamba.readthedocs.io/en/latest/installation/mamba-installation.html) to set up a local `gtropic` specific Python virtual environment, to mirror the Python environment the Docker container will use. To install mamba on macOS/Linux and set up a `gtropic` environment, run:
   ```bash
   # install mamba via miniforge
   curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
   bash Miniforge3-$(uname)-$(uname -m).sh
-  # after install, restart terminal and verify:
+
+  # after install, restart terminal and verify
   mamba --version
+
   # create gtropic env
-  mamba create -n gtropic python=3.11
+  mamba create -n gtropic python=3.12.3
+
   # activate the environment
   mamba activate gtropic
-  # now we can install Python packages to gtropic w/mamba/pip install
+
+  # now we can install Python packages to gtropic w/pip install
+  ```
+  Python packages in the Docker container are managed using the [requirements.in](requirements.in) file, which can be edited by hand to enumerate all Python package dependencies.[^6] Using `pip-compile` from the `pip-tools` package then converts the `requirements.in` file into a pip-readable `requirements.txt` file (which should never be edited by hand). It is this `.txt` file that will be used to install all Python dependencies. To set this all up in your `gtropic` mamba environment for the first time, run:
+  ```bash
+  # Activate the gtropic virtual environment
+  mamba activate gtropic
+
+  # Install pip-tools
+  pip3 install pip-tools
+
+  # Convert requirements.in -> requirements.txt
+  pip-compile --generate-hashes requirements.in
+
+  # Have pip install all Python dependencies
+  pip3 install --no-cache-dir --require-hashes -r requirements.txt
   ```
 
-- It is highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^6]
+[^6]: For future maintenance of Python dependencies, some useful commands:
+      ```{bash}
+      # First time, or when you add/change a dependency
+      pip-compile --generate-hashes requirements.in
+
+      # Commit both files to git
+      git add requirements.in requirements.txt
+
+      # To update all deps to latest allowed versions
+      $ pip-compile --upgrade --generate-hashes requirements.in
+
+      # Inside Docker (or any machine), install from the lockfile
+      $ pip3 install --require-hashes -r requirements.txt
+      ```
+
+- It is also highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^7]
   ```bash
   mamba activate gtropic
   pip install pre-commit
   pre-commit install
   ```
 
-[^6]: The `pre-commit` Python package manages/maintains pre-commit hooks used to keep our repo clean and tidy. Pre-commit hooks run locally, before a commit is finalized, and are often used to warn or block bad-form git commits. You can see the [.pre-commit-config.yaml](.pre-commit-config.yaml) file for the template hooks we employ, as well as the [hooks/](hooks/) directory for our custom local hooks. To run manually, use: `pre-commit run --all-files`. To bypass pre-commit hooks, use `git commit -m "your commit message here" --no-verify`. However, the `--no-verify` option is not recommended: many of the pre-commit hooks run are also ran as [GitHub Actions](https://docs.github.com/en/actions) workflows. This means if you fail a pre-commit hook locally, it is likely the GHA workflow will fail remotely.
+[^7]: The `pre-commit` Python package manages/maintains pre-commit hooks used to keep our repo clean and tidy. Pre-commit hooks run locally, before a commit is finalized, and are often used to warn or block bad-form git commits. You can see the [.pre-commit-config.yaml](.pre-commit-config.yaml) file for the template hooks we employ, as well as the [hooks/](hooks/) directory for our custom local hooks. To run manually, use: `pre-commit run --all-files`. To bypass pre-commit hooks, use `git commit -m "your commit message here" --no-verify`. However, the `--no-verify` option is not recommended: many of the pre-commit hooks run are also ran as [GitHub Actions](https://docs.github.com/en/actions) workflows. This means if you fail a pre-commit hook locally, it is likely the GHA workflow will fail remotely.
 
-- To set up the R virtual environment `renv` for the first time, run:[^7]
+- To set up the R virtual environment `renv` for the first time, run:[^8]
   ```bash
   # Sets up entire renv except for the stormwindmodel package
   # since this requires special attention to install correctly
@@ -111,7 +150,7 @@ For maintainers of this repository, or for folks interested in contributing, bel
     && rm /tmp/stormwindmodel.tar.gz /tmp/renv_lib
   ```
 
-[^7]: This may take a few minutes the first time you do this. Also note that the `stormwindmodel` package is downloaded from source. The version of the package used is pinned in the [.stormwindmodel_sha](.stormwindmodel_sha) file. To use a different version of the stormwindmodel package, simply paste the corresponding SHA into the file. For a list of SHAs, visit the [stormwindmodel repo](https://github.com/geanders/stormwindmodel/commits/master/).
+[^8]: This may take a few minutes the first time you do this. Also note that the `stormwindmodel` package is downloaded from source. The version of the package used is pinned in the [.stormwindmodel_sha](.stormwindmodel_sha) file. To use a different version of the stormwindmodel package, simply paste the corresponding SHA into the file. For a list of SHAs, visit the [stormwindmodel repo](https://github.com/geanders/stormwindmodel/commits/master/).
 
 For interactive development of the pipeline, use either the dev Docker image, or develop locally with RStudio using the project's `renv` environment and `gtropic` mamba/conda environment. Just make sure the Docker container's environment is updated to match the local development environment (keep track of system dependencies and finnicky R packages).
 
@@ -119,6 +158,8 @@ For interactive development of the pipeline, use either the dev Docker image, or
 
 ```bash
 gtropic_backend/
+# Harvard Dataverse config:
+├── dataverse_config.json             # NEVER COMMIT EDITS: private hdv details go here
 # Docker config:
 ├── .dockerignore                     # Files excluded from Docker build context
 ├── Dockerfile                        # Instructions to build the project’s Docker image
@@ -132,6 +173,9 @@ gtropic_backend/
 ├── .Rbuildignore                     # Files/directories excluded from R package builds
 ├── .Rprofile                         # Project-specific R startup configuration
 ├── .stormwindmodel_sha               # Pinned commit SHA ref for stormwindmodel dependency
+# Python config:
+├── requirements.in                   # Enumerates Python dependencies (edit by hand)
+├── requirements.txt                  # pip-readable Python deps (edited by pip-compile)
 # Pipeline code:
 ├── src/                              # Directory with core gtropic pipeline scripts
 │   ├── 00_download_raw_data.sh       # Downloads raw input datasets
@@ -139,8 +183,16 @@ gtropic_backend/
 │   ├── 02_process_pop_data.R         # Processes population datasets per ADM2
 │   ├── 03_calc_pop_centroids.R       # Computes population-weighted centroids
 │   ├── 04_gen_best_track_data.R      # Models and generates wind exposure data
+│   ├── 05_gen_wr_track_data.R        # Models and generates wind radii exposure data
+│   ├── 06_gen_precip_data.sh         # Collates precipitation exposure data (TODO)
+│   ├── 07_gen_flood_data.py          # Collates flooding exposure data (TODO)
+│   ├── 08_stage_data_for_hdv.R       # Cleans up data files in preparation for hdv (TODO)
+│   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse (TODO)
+│   ├── DataverseClient.py            # Python class to communicate w/Dataverse API
+│   ├── files_differ.py               # Helper fns checking updates to raw data files
 │   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
-│   └── utils.R                       # Shared helper functions used across scripts
+│   ├── utils.py                      # Shared helper fns used across Python scripts
+│   └── utils.R                       # Shared helper fns used across R scripts
 ├── run_gtropic_pipeline.sh           # Entry-point script to orchestrate & execute full pipeline
 # GitHub Actions config:
 ├── .github/                          # Directory containing GitHub Actions workflow definitions
