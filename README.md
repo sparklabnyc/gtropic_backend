@@ -22,8 +22,8 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
    ```
 
 4. Edit the [dataverse_config.json](dataverse_config.json) file with the G-TROPIC credentials.
-   > [!CAUTION]
-   > THESE EDITS SHOULD NEVER BE COMMITTED TO GITHUB AS THESE DETAILS ARE PRIVATE
+> [!CAUTION]
+> **These edits should never be committed to GitHub as the details are private to the G-TROPIC team.**
 
 5. Build a production-ready docker image the pipeline will run on with:[^2]
    ```bash
@@ -40,8 +40,8 @@ In order to run the G-TROPIC backend pipeline locally, follow the below steps:
        -v "$(pwd)/logs:/project/logs" \
        gtropic:"$(git rev-parse --short HEAD)"
    ```
-   > [!CAUTION]
-   > Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
+> [!CAUTION]
+> Note that the `-v` flags mount local `data/` and `logs/` folders into the container so that outputs persist after the container exits. Without them, any files written inside the container would disappear when the run finishes.
 
 [^3]: If the pipeline crashes, check to see if it is an out-of-memory (OOM) error. If so, the easiest fix will be to reduce the number of CPUs you allow Docker to 8 rather than 16. If the OOM error persists, then increase the available RAM to e.g. 128GB.
 
