@@ -120,7 +120,8 @@ natural_spline <- function(x, y, xout) {
 log_info("Reading IBTrACS data (with wind radii)...")
 ibtracs_path <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv")
 ibtracs_col_names <- read_csv(
-  ibtracs_path, n_max = 0, show_col_types = FALSE
+  ibtracs_path,
+  n_max = 0, show_col_types = FALSE
 ) |> names()
 
 wr_coltypes <- rep(list(col_double()), length(wr_cols))
@@ -236,7 +237,10 @@ gen_wr_track_data <- function(centroid_file) {
   }
 
   # Drop storms with no wind radii at all (metric undefined for them).
-  pre_count <- storms_year |> pull(unique_identifier) |> unique() |> length()
+  pre_count <- storms_year |>
+    pull(unique_identifier) |>
+    unique() |>
+    length()
   radii_present <- rowSums(!is.na(as.matrix(storms_year[wr_cols_tidy]))) > 0
   storms_year$.has_radius <- radii_present
   keep_ids <- storms_year |>
@@ -340,9 +344,11 @@ gen_wr_track_data <- function(centroid_file) {
       cosf <- max(cos(max(abs(slat)) * deg2rad), 0.1)
       lon_buf <- deg_buf / cosf
       cand <- cand[cand$glon >= (min(slon) - lon_buf) &
-                     cand$glon <= (max(slon) + lon_buf), ]
+        cand$glon <= (max(slon) + lon_buf), ]
     }
-    if (nrow(cand) == 0) return(NULL)
+    if (nrow(cand) == 0) {
+      return(NULL)
+    }
 
     m <- nrow(cand)
     glat_r <- cand$glat * deg2rad
@@ -364,10 +370,10 @@ gen_wr_track_data <- function(centroid_file) {
     r64_sw <- st$interp_usa_r64_sw
     r64_nw <- st$interp_usa_r64_nw
 
-    peak <- numeric(m)            # peak band, kt
-    dur_steps <- integer(m)       # steps with sustained wind >= 34 kt
-    min_d <- rep(Inf, m)          # closest distance, km
-    min_t <- rep(NA_integer_, m)  # step index of closest approach
+    peak <- numeric(m) # peak band, kt
+    dur_steps <- integer(m) # steps with sustained wind >= 34 kt
+    min_d <- rep(Inf, m) # closest distance, km
+    min_t <- rep(NA_integer_, m) # step index of closest approach
 
     for (t in seq_len(n_steps)) {
       slat_t <- slat[t] * deg2rad
@@ -412,14 +418,16 @@ gen_wr_track_data <- function(centroid_file) {
     }
 
     keep <- peak > 0 # only ADM2s that were actually inside a wind ring
-    if (!any(keep)) return(NULL)
+    if (!any(keep)) {
+      return(NULL)
+    }
 
     data.frame(
       adm2_id = cand$gridid[keep],
-      vmax_sust = peak[keep] * 0.5144,            # kt to m/s
-      vmax_gust = peak[keep] * 0.5144 * 1.49,     # + gust factor
-      sust_dur = dur_steps[keep] * step_min,      # minutes >= 34 kt
-      storm_dist = min_d[keep],                   # km, closest approach
+      vmax_sust = peak[keep] * 0.5144, # kt to m/s
+      vmax_gust = peak[keep] * 0.5144 * 1.49, # + gust factor
+      sust_dur = dur_steps[keep] * step_min, # minutes >= 34 kt
+      storm_dist = min_d[keep], # km, closest approach
       closest_date = st$date[min_t[keep]],
       storm_id = this_storm,
       usa_atcf_id = this_id,
