@@ -345,7 +345,7 @@ gen_wr_track_data <- function(centroid_file) {
       cosf <- max(cos(max(abs(slat)) * deg2rad), 0.1)
       lon_buf <- deg_buf / cosf
       cand <- cand[cand$glon >= (min(slon) - lon_buf) &
-                     cand$glon <= (max(slon) + lon_buf), ]
+        cand$glon <= (max(slon) + lon_buf), ]
     }
     if (nrow(cand) == 0) {
       return(NULL)
