@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import rasterio
 import xarray as xr
 
+
 def files_differ(old_file: str | Path, new_file: str | Path) -> bool:
     """
     Compare two files by *content* and return True if they differ.

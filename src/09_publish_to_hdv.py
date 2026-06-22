@@ -1,11 +1,6 @@
 # %% Package imports
 from DataverseClient import DataverseClient
-from pathlib import Path
-from utils import (
-    ROOT_DIR,
-    get_current_year,
-    init_logging
-)
+from utils import ROOT_DIR, get_current_year, init_logging
 import logging
 
 # %% Logging
@@ -26,7 +21,13 @@ logging.info(client.get_year_doi())
 
 # %%
 data_dir = ROOT_DIR / "data" / "final"
-exposures = [d for d in data_dir.iterdir() if d.is_dir() and d.name != "04_wind_exposure_data" and d.name != "metadata"]
+exposures = [
+    d
+    for d in data_dir.iterdir()
+    if d.is_dir() and d.name != "04_wind_exposure_data" and d.name != "metadata"
+]
+
+
 # %%
 def upload_dir(d, doi, ext=".txt"):
     files_in_dir = [f for f in d.rglob(f"*{ext}") if f.is_file()]
@@ -34,10 +35,11 @@ def upload_dir(d, doi, ext=".txt"):
         client.push_file_to_doi(
             doi=doi,
             local_path=f,
-            description='testing',
-            categories=['Data', 'Test'],
-            directory_label=f.parent.name
+            description="testing",
+            categories=["Data", "Test"],
+            directory_label=f.parent.name,
         )
+
 
 # %%
 for d in exposures:
