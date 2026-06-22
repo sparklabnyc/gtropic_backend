@@ -33,10 +33,12 @@
 
 # Package imports --------------------------------------------------------------
 suppressPackageStartupMessages({
-  library(here)
   library(argparse)
   library(dplyr)
   library(furrr)
+  library(here)
+  library(stats)
+  library(sf)
   library(future)
   library(lubridate)
   library(purrr)
@@ -219,7 +221,7 @@ gen_wr_track_data <- function(centroid_file) {
     invisible(NULL)
   }
 
-  log_info("  * Subsetting storms (>=2 obs, with >=1 radius reported)...")
+  log_info("  * Filtering IBTRACS storms (>= 2 obs, at least 1 wind radius for {year})...")
   storms_year <- ibtracs_df |>
     filter(as.numeric(substr(date, 1, 4)) == year) |>
     group_by(unique_identifier) |>
@@ -232,6 +234,7 @@ gen_wr_track_data <- function(centroid_file) {
   }
 
   # Drop storms with no wind radii at all (metric undefined for them).
+  pre_count <- storms_year |> pull(unique_identifier) |> unique() |> length()
   radii_present <- rowSums(!is.na(as.matrix(storms_year[wr_cols_tidy]))) > 0
   storms_year$.has_radius <- radii_present
   keep_ids <- storms_year |>
@@ -243,12 +246,21 @@ gen_wr_track_data <- function(centroid_file) {
     filter(unique_identifier %in% keep_ids) |>
     select(-.has_radius)
 
+  post_count <- length(keep_ids)
+  dropped_count <- pre_count - post_count
+  if (dropped_count > 0) {
+    log_warn(paste0(
+      "  * Skipping ", dropped_count,
+      " storm(s) with no reported wind radii for {year}."
+    ))
+  }
+
   if (nrow(storms_year) == 0) {
-    log_info("  * No storms with reported wind radii for {year}.")
+    log_info("  * No storms remaining after storm-drop filter for {year}.")
     return(write_empty())
   }
 
-  log_info("  * Interpolating tracks (spline) + radii (linear) to 15-min...")
+  log_info("  * Interpolating storm tracks and wind radii to 15-min intervals...")
   tracks_interp <- storms_year |>
     mutate(date_time = ymd_hm(date)) |>
     distinct(unique_identifier, date_time, .keep_all = TRUE) |>
@@ -412,13 +424,17 @@ gen_wr_track_data <- function(centroid_file) {
   }
 
   storms <- as.character(unique(tracks_interp$unique_identifier))
-  winds_year <- storms |>
+  winds_parallel <- storms |>
     future_map(
       calc_storm_wr_winds,
-      .options = furrr_options(seed = TRUE, packages = "dplyr"),
+      .options = furrr_options(seed = TRUE, packages = c("stats", "dplyr", "purrr")),
       .progress = FALSE
-    ) |>
-    purrr::list_rbind()
+    )
+  if (all(sapply(winds_parallel, is.null))) {
+    log_info("  * No exposed ADM2 x storm rows for {year}.")
+    return(write_empty())
+  }
+  winds_year <- purrr::list_rbind(winds_parallel)
   plan(sequential)
 
   if (is.null(winds_year) || nrow(winds_year) == 0) {
