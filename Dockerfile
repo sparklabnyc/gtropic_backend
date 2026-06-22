@@ -97,6 +97,12 @@ COPY requirements.txt requirements.txt
 RUN pip3 install --no-cache-dir --require-hashes -r requirements.txt
 
 # =============================================================================
+# HARVARD DATAVERSE CONFIG FILE
+# Needed by script 09
+# =============================================================================
+COPY dataverse_config.json dataverse_config.json
+
+# =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES
 # Declare data/ and logs/ as Docker volumes. This signals that these
 # directories are meant to be mounted from the host, ensuring that files
