@@ -21,6 +21,7 @@ On construction, DataverseClient:
 All network operations use exponential-backoff retry logic. Both the
 inter-attempt delay and the per-call timeout are doubled on each retry.
 """
+
 import json
 import logging
 import time
@@ -65,6 +66,7 @@ class DataverseClient:
         Initial delay in seconds between retries; doubles on each attempt
         alongside the timeout (default: 15.0).
     """
+
     def __init__(
         self,
         config_path: str | Path,
@@ -264,7 +266,12 @@ class DataverseClient:
             # ── Brand-new file ────────────────────────────────────────────────
             self._with_retry(
                 self._upload_new_file,
-                doi, local_path, description, directory_label, categories, restrict,
+                doi,
+                local_path,
+                description,
+                directory_label,
+                categories,
+                restrict,
                 timeout=timeout,
             )
             action = "uploaded"
@@ -293,7 +300,12 @@ class DataverseClient:
             file_id = existing_info["dataFile"]["id"]
             self._with_retry(
                 self._replace_existing_file,
-                file_id, local_path, description, directory_label, categories, restrict,
+                file_id,
+                local_path,
+                description,
+                directory_label,
+                categories,
+                restrict,
                 timeout=timeout,
             )
             action = "replaced"
@@ -308,7 +320,12 @@ class DataverseClient:
         if publish_after:
             self.publish_dataset(doi, release_type=publish_type, timeout=timeout)
 
-        return {"action": action, "filename": lookup_key, "doi": doi, "file_id": file_id}
+        return {
+            "action": action,
+            "filename": lookup_key,
+            "doi": doi,
+            "file_id": file_id,
+        }
 
     def publish_dataset(
         self,
@@ -471,7 +488,9 @@ class DataverseClient:
     ) -> requests.Response:
         """Authenticated POST request with a JSON body."""
         headers = {**self._headers, "Content-Type": "application/json"}
-        return requests.post(url, headers=headers, json=payload, timeout=timeout, **kwargs)
+        return requests.post(
+            url, headers=headers, json=payload, timeout=timeout, **kwargs
+        )
 
     def _post_multipart(
         self,
@@ -483,7 +502,12 @@ class DataverseClient:
     ) -> requests.Response:
         """Authenticated POST request with multipart/form-data (file uploads)."""
         return requests.post(
-            url, headers=self._headers, data=data, files=files, timeout=timeout, **kwargs
+            url,
+            headers=self._headers,
+            data=data,
+            files=files,
+            timeout=timeout,
+            **kwargs,
         )
 
     # ── Private: data-layer operations ────────────────────────────────────────
@@ -714,9 +738,7 @@ class DataverseClient:
         resp.raise_for_status()
         dest.write_bytes(resp.content)
 
-    def _publish_dataset(
-        self, doi: str, release_type: str, timeout: float
-    ) -> None:
+    def _publish_dataset(self, doi: str, release_type: str, timeout: float) -> None:
         """
         Publish a dataset version, making it publicly visible.
 
@@ -748,9 +770,7 @@ class DataverseClient:
 
         Calls POST /api/datasets/:persistentId/versions/:all/deaccession.
         """
-        url = (
-            f"{self.base_url}/api/datasets/:persistentId/versions/:all/deaccession"
-        )
+        url = f"{self.base_url}/api/datasets/:persistentId/versions/:all/deaccession"
         resp = self._post_json(
             url,
             timeout=timeout,
@@ -830,6 +850,7 @@ class DataverseClient:
         Dataverse uses a verbose nested format where every field declares its
         own typeName, typeClass, and multiplicity alongside its value.
         """
+
         def primitive(type_name: str, value: str) -> dict:
             return {
                 "typeName": type_name,
@@ -851,7 +872,9 @@ class DataverseClient:
                                 "typeClass": "compound",
                                 "value": [
                                     {
-                                        "authorName": primitive("authorName", author_name),
+                                        "authorName": primitive(
+                                            "authorName", author_name
+                                        ),
                                         "authorAffiliation": primitive(
                                             "authorAffiliation", author_affiliation
                                         ),
