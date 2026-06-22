@@ -110,6 +110,12 @@ COPY dataverse_config.json dataverse_config.json
 COPY logging_config.json logging_config.json
 
 # =============================================================================
+# HARVARD DATAVERSE CONFIG FILE
+# Needed by script 09
+# =============================================================================
+COPY dataverse_config.json dataverse_config.json
+
+# =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES
 # Declare data/ and logs/ as Docker volumes. This signals that these
 # directories are meant to be mounted from the host, ensuring that files
