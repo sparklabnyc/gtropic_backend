@@ -21,10 +21,12 @@ is passed. Already-existing outputs are skipped. Run with --help for CLI options
 
 import argparse
 import logging
+import multiprocessing
 import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from logging.handlers import QueueHandler, QueueListener
 from pathlib import Path
 
 import numpy as np
@@ -141,8 +143,64 @@ OUTPUT_COLUMNS = [
 ]
 
 
+# ── Multiprocessing log serialisation ─────────────────────────────────────────
+def _worker_init(queue: multiprocessing.Queue) -> None:
+    """Runs once per worker process before any tasks are dispatched.
+
+    Strips every handler that init_logging (called at module import time) added
+    to the root logger and replaces them with a single QueueHandler.  All log
+    records emitted by the worker are therefore shipped to the shared queue,
+    where the main-process QueueListener dequeues and emits them one at a time
+    through the real handlers — eliminating interleaved output entirely.
+
+    Note: on 'spawn' platforms (macOS, Windows) this module is re-imported in
+    each worker, so init_logging("07") fires again and installs a fresh
+    StreamHandler before we arrive here.  On 'fork' platforms (Linux) the
+    handler is inherited.  Either way, clearing root.handlers and installing the
+    QueueHandler is correct and sufficient.
+    """
+    root = logging.getLogger()
+    root.handlers = []
+    root.addHandler(QueueHandler(queue))
+    root.setLevel(logging.DEBUG)
+
+
+class _YearFilter(logging.Filter):
+    """Prepends '[YYYY]' to every log record's message.
+
+    Installed on the root logger at the start of gen_flood_data and removed in
+    a finally block when the function exits.  Because ProcessPoolExecutor
+    workers execute tasks one at a time, there is no concurrent access within a
+    process and the filter is always scoped to exactly one year.
+
+    The mutation happens before QueueHandler serialises the record, so the year
+    tag survives the queue round-trip and appears correctly in the listener's
+    formatted output — no changes to utils.py or the format string required.
+    """
+
+    def __init__(self, year: int) -> None:
+        super().__init__()
+        self._prefix = f"[{year}]"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Consume any %-style args first so the prefix is prepended to the
+        # fully-rendered message, not to a raw format string.
+        record.msg = f"{self._prefix} {record.getMessage()}"
+        record.args = None
+        return True
+
+
 # ── Per-year worker ───────────────────────────────────────────────────────────
 def gen_flood_data(year: int) -> Path:
+    year_filter = _YearFilter(year)
+    logging.getLogger().addFilter(year_filter)
+    try:
+        return _gen_flood_data_inner(year)
+    finally:
+        logging.getLogger().removeFilter(year_filter)
+
+
+def _gen_flood_data_inner(year: int) -> Path:
     logging.info(f"Generating flood data for {year}...")
 
     pop_raster_path = str(POP_GRID_DIR / f"{year}.tif")
@@ -364,15 +422,46 @@ def main() -> None:
 
     if args.num_workers > 1:
         logging.info(f"Using {args.num_workers} workers (process pool)")
-        with ProcessPoolExecutor(max_workers=args.num_workers) as ex:
-            futures = {ex.submit(gen_flood_data, y): y for y in pending}
-            for fut in as_completed(futures):
-                y = futures[fut]
-                try:
-                    fut.result()
-                except Exception:
-                    logging.exception(f"Year {y} failed")
-                    raise
+
+        # One shared queue for all worker processes.  multiprocessing.Queue is
+        # picklable and safe to pass via ProcessPoolExecutor initargs on both
+        # fork (Linux) and spawn (macOS / Windows) start methods.
+        log_queue: multiprocessing.Queue = multiprocessing.Queue()
+
+        # Snapshot the handlers that init_logging installed on the root logger.
+        # The QueueListener will own these and call their emit() one record at a
+        # time from a dedicated thread — no two records can interleave.
+        root_handlers = logging.getLogger().handlers[:]
+        listener = QueueListener(log_queue, *root_handlers, respect_handler_level=True)
+        listener.start()
+
+        try:
+            with ProcessPoolExecutor(
+                max_workers=args.num_workers,
+                # _worker_init runs once in each worker process immediately after
+                # it is spawned/forked, before any task function is called.  It
+                # replaces the worker's StreamHandler with a QueueHandler so that
+                # every logging.* call in gen_flood_data() enqueues a LogRecord
+                # instead of writing directly to stderr.
+                initializer=_worker_init,
+                initargs=(log_queue,),
+            ) as ex:
+                futures = {ex.submit(gen_flood_data, y): y for y in pending}
+                for fut in as_completed(futures):
+                    y = futures[fut]
+                    try:
+                        fut.result()
+                    except Exception:
+                        logging.exception(f"Year {y} failed")
+                        raise
+        finally:
+            # Stop the listener only after the executor has fully shut down
+            # (ProcessPoolExecutor.__exit__ calls shutdown(wait=True) before
+            # the finally block runs).  All workers have therefore exited and
+            # flushed their queue puts; stop() drains any remaining records
+            # before joining the listener thread.
+            listener.stop()
+
     else:
         logging.info("Using 1 worker (sequential)")
         for y in pending:
