@@ -39,6 +39,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libicu-dev \
     libxml2-dev \
     libfontconfig1-dev \
+    libnetcdf-dev \
+    netcdf-bin \
     pkg-config \
     # rocker/r-ver:4.5.3 is built on Ubuntu 24.04.4 (Noble Numbat)
     # which ships Python 3.12.3 via apt.
@@ -47,6 +49,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     python3-venv \
     && rm -rf /var/lib/apt/lists/*
+
+RUN which nc-config && nc-config --version
 
 # =============================================================================
 # COPY RENV FILES BEFORE THE REST OF THE PROJECT
