@@ -227,6 +227,7 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 - [ ] 6/24: [LGC] Frontend package vignettes outlined (`get_data()`, `plot_data()`, versioning)
 - [ ] 6/25: [G-TROPIC MTG]
 - [ ] 6/29: [MA] Spring 2026 P30 presentation
+- [ ] 7/01: [LGC, LJ, MA] Variable names standardized (provenance clear)
 - [ ] 7/01: [LGC] Backend email functionality implemented
 - [ ] 7/01: [LGC] Harvard Dataverse has data uploaded privately
 - [ ] 7/01: [LGC] Draft of `plot_data()` finished for frontend
