@@ -16,7 +16,7 @@ is_leap_year() {
 }
 
 get_days_in_year() {
-  if is_leap_year $1; then echo 366; else echo 365; fi
+  if is_leap_year "$1"; then echo 366; else echo 365; fi
 }
 
 get_day_of_year() {
@@ -28,9 +28,9 @@ if [ ! -f "${PRECIP_DIR}/${PREVIOUS_YEAR}/precip_${PREVIOUS_YEAR}.parquet" ]; th
   EXPECTED_DAYS=$(get_days_in_year $PREVIOUS_YEAR)
   PREV_YEAR_DIR="${PRECIP_DIR}/${PREVIOUS_YEAR}"
 
-  for day_of_year in $(seq 1 $EXPECTED_DAYS); do
+  for day_of_year in $(seq 1 "$EXPECTED_DAYS"); do
     date_check=$(date -j -f "%Y-%m-%d" -v+$((day_of_year - 1))d "${PREVIOUS_YEAR}-01-01" +"%Y-%m-%d")
-    csv_file="${PREV_YEAR_DIR}/precip_$(echo $date_check | tr '-' '_').csv"
+    csv_file="${PREV_YEAR_DIR}/precip_$(echo "$date_check" | tr '-' '_').csv"
     [ ! -f "$csv_file" ] && PREV_YEAR_MISSING+=("$date_check")
   done
 fi
@@ -40,11 +40,11 @@ CURR_YEAR_DIR="${PRECIP_DIR}/${CURRENT_YEAR}"
 mkdir -p "$CURR_YEAR_DIR"
 CUTOFF_DAY_OF_YEAR=$(get_day_of_year "$CUTOFF_DATE")
 
-for day_of_year in $(seq 1 $CUTOFF_DAY_OF_YEAR); do
+for day_of_year in $(seq 1 "$CUTOFF_DAY_OF_YEAR"); do
   date_check=$(date -j -f "%Y-%m-%d" -v+$((day_of_year - 1))d "${CURRENT_YEAR}-01-01" +"%Y-%m-%d")
   [ "$date_check" \> "$CUTOFF_DATE" ] && break
 
-  csv_file="${CURR_YEAR_DIR}/precip_$(echo $date_check | tr '-' '_').csv"
+  csv_file="${CURR_YEAR_DIR}/precip_$(echo "$date_check" | tr '-' '_').csv"
   [ ! -f "$csv_file" ] && CURR_YEAR_MISSING+=("$date_check")
 done
 

@@ -69,8 +69,10 @@ cleanup_old_netcdfs() {
   log_section "PHASE 4: CLEANUP OLD NETCDF FILES"
   [ ! -d "$RAW_PRECIP_DIR" ] && { log "No raw data to clean"; return 0; }
 
-  local cutoff=$(date -v-31d '+%Y-%m-%d')
-  local old_files=$(find "$RAW_PRECIP_DIR" -name "*.nc" -type f -newermt "$cutoff" -prune -o -type f -print 2>/dev/null | wc -l)
+  local cutoff
+  cutoff=$(date -v-31d '+%Y-%m-%d')
+  local old_files
+  old_files=$(find "$RAW_PRECIP_DIR" -name "*.nc" -type f -newermt "$cutoff" -prune -o -type f -print 2>/dev/null | wc -l)
 
   [ "$old_files" -eq 0 ] && { log "No old files to clean"; return 0; }
 
@@ -94,8 +96,7 @@ if [ $SKIP_FETCH -eq 0 ]; then
   if [ $DRY_RUN -eq 1 ]; then
     bash "$SCRIPT_11" --workers "$NUM_WORKERS" --dry-run 2>&1 | tee -a "$LOG_FILE"
   else
-    bash "$SCRIPT_11" --workers "$NUM_WORKERS" 2>&1 | tee -a "$LOG_FILE"
-    if [ $? -ne 0 ]; then
+    if ! bash "$SCRIPT_11" --workers "$NUM_WORKERS" 2>&1 | tee -a "$LOG_FILE"; then
       log "ERROR: Phase 2 failed"
       exit 1
     fi
@@ -113,8 +114,7 @@ if [ $SKIP_PARQUET -eq 0 ]; then
     if [ $DRY_RUN -eq 1 ]; then
       log "Would generate parquet for $LAST_COMPLETE_YEAR"
     else
-      bash "$SCRIPT_10" --workers "$NUM_WORKERS" "$LAST_COMPLETE_YEAR" 2>&1 | tee -a "$LOG_FILE"
-      if [ $? -ne 0 ]; then
+      if ! bash "$SCRIPT_10" --workers "$NUM_WORKERS" "$LAST_COMPLETE_YEAR" 2>&1 | tee -a "$LOG_FILE"; then
         log "ERROR: Phase 3 failed. CSVs intact in data/processed/precip/"
         exit 1
       fi

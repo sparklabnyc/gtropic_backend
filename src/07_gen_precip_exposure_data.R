@@ -68,7 +68,7 @@ num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 precip_csv_dir <- here("data", "processed", "precip")
-output_dir     <- here(final_dir, "07_precip_exposure_data")
+output_dir <- here(final_dir, "07_precip_exposure_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load shared keys -------------------------------------------------------------
@@ -125,8 +125,10 @@ adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
 #' @return Invisibly returns \code{NULL}. Side-effect: writes
 #'   \code{<output_dir>/<year>.parquet}.
 gen_precip_exposure <- function(year) {
-  year_dir   <- here(precip_csv_dir, as.character(year))
-  csv_files  <- sort(list.files(year_dir, pattern = "\\.csv$", full.names = TRUE))
+  year_dir <- here(precip_csv_dir, as.character(year))
+  csv_files <- sort(
+    list.files(year_dir, pattern = "\\.csv$", full.names = TRUE)
+  )
 
   if (length(csv_files) == 0) {
     log_warn("No CSV files found for year {year}, skipping")
@@ -137,17 +139,21 @@ gen_precip_exposure <- function(year) {
   hourly_cols <- paste0("hour_", seq(0, 21, by = 3), "_cm")
 
   daily_records <- lapply(csv_files, function(f) {
-    date_str     <- sub("(\\d{4})_(\\d{2})_(\\d{2})\\.csv$", "\\1-\\2-\\3", basename(f))
-    df           <- read_csv(f, show_col_types = FALSE)
-    present_hrs  <- intersect(hourly_cols, names(df))
+    date_str <- sub(
+      "(\\d{4})_(\\d{2})_(\\d{2})\\.csv$", "\\1-\\2-\\3", basename(f)
+    )
+    df <- read_csv(f, show_col_types = FALSE)
+    present_hrs <- intersect(hourly_cols, names(df))
 
     df |>
       select(shapeID, all_of(present_hrs)) |>
       rename(adm2_id = shapeID) |>
       mutate(
-        date            = as.Date(date_str),
+        date = as.Date(date_str),
         daily_precip_cm = rowSums(pick(all_of(present_hrs)), na.rm = TRUE),
-        peak_hourly_cm  = do.call(pmax, c(as.list(pick(all_of(present_hrs))), list(na.rm = TRUE)))
+        peak_hourly_cm = do.call(
+          pmax, c(as.list(pick(all_of(present_hrs))), list(na.rm = TRUE))
+        )
       ) |>
       select(adm2_id, date, daily_precip_cm, peak_hourly_cm)
   })
@@ -168,7 +174,7 @@ gen_precip_exposure <- function(year) {
 # Build & filter jobs ----------------------------------------------------------
 all_years <- seq(args$start_year, args$end_year)
 
-already_done  <- vapply(all_years, function(y) {
+already_done <- vapply(all_years, function(y) {
   file.exists(here(output_dir, paste0(y, ".parquet")))
 }, logical(1))
 pending_years <- all_years[!already_done]

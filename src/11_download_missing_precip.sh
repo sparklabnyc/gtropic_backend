@@ -2,7 +2,6 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 CHECK_SCRIPT="${SCRIPT_DIR}/09_check_missing_precip_dates.sh"
 DOWNLOAD_SCRIPT="${SCRIPT_DIR}/05_download_precip_data.py"
 EXTRACT_SCRIPT="${SCRIPT_DIR}/06_extract_precip_by_adm2.R"

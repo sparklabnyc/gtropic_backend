@@ -54,7 +54,7 @@ parser$add_argument(
 args <- parser$parse_args()
 
 start_date <- as.Date(args$start_date)
-end_date   <- as.Date(args$end_date)
+end_date <- as.Date(args$end_date)
 
 if (start_date > end_date) {
   log_error("start_date must be on or before end_date")
@@ -76,7 +76,7 @@ num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 precip_nc_dir <- here(raw_dir, "era5_precip")
-output_dir    <- here("data", "processed", "precip")
+output_dir <- here("data", "processed", "precip")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
@@ -98,18 +98,20 @@ precip_csv_path <- function(current_date) {
 
 load_precip_raster <- function(current_date) {
   nc_file <- nc_path(current_date)
-  if (!file.exists(nc_file)) return(NULL)
+  if (!file.exists(nc_file)) {
+    return(NULL)
+  }
 
-  nc  <- nc_open(nc_file)
+  nc <- nc_open(nc_file)
   dat <- ncvar_get(nc, "tp")
   nc_close(nc)
 
   n_times <- dim(dat)[3]
-  r_list  <- lapply(seq_len(n_times), function(i) {
+  r_list <- lapply(seq_len(n_times), function(i) {
     rast(t(dat[, , i]), extent = ext(-180, 180, -90, 90), crs = "EPSG:4326")
   })
 
-  r_stack       <- rast(r_list)
+  r_stack <- rast(r_list)
   names(r_stack) <- sprintf(
     "era5_p_daily_%s_%d", format(current_date, "%Y-%m-%d"), seq_len(n_times)
   )
@@ -148,21 +150,23 @@ extract_precip_for_date <- function(current_date, adm2_sf) {
     progress = FALSE
   )
 
-  hrs    <- seq(0, 21, by = 3)
+  hrs <- seq(0, 21, by = 3)
   result <- data.frame(shapeID = adm2_sf$shapeID)
 
   for (i in seq_along(hrs)) {
-    hr         <- hrs[i]
-    date_str   <- format(current_date, "%Y-%m-%d")
-    mean_col   <- paste0("weighted_mean.era5_p_daily_", date_str, "_", i)
-    sum_col    <- paste0("weighted_sum.era5_p_daily_",  date_str, "_", i)
+    hr <- hrs[i]
+    date_str <- format(current_date, "%Y-%m-%d")
+    mean_col <- paste0("weighted_mean.era5_p_daily_", date_str, "_", i)
+    sum_col <- paste0("weighted_sum.era5_p_daily_", date_str, "_", i)
 
     if (!(mean_col %in% names(extracted))) {
-      log_warn("Layer {mean_col} not found for {current_date}, skipping hour {hr}")
+      log_warn(
+        "Layer {mean_col} not found for {current_date}, skipping hour {hr}"
+      )
       next
     }
 
-    result[[paste0("hour_", hr, "_cm")]]     <- extracted[[mean_col]] * 100
+    result[[paste0("hour_", hr, "_cm")]] <- extracted[[mean_col]] * 100
     result[[paste0("hour_", hr, "_vol_m3")]] <- extracted[[sum_col]]
   }
 
@@ -182,7 +186,9 @@ adm2_sf <- sf::st_read(
 # Build & filter jobs ----------------------------------------------------------
 all_dates <- seq.Date(start_date, end_date, by = "day")
 
-already_done  <- vapply(all_dates, function(d) file.exists(precip_csv_path(d)), logical(1))
+already_done <- vapply(
+  all_dates, function(d) file.exists(precip_csv_path(d)), logical(1)
+)
 pending_dates <- all_dates[!already_done]
 
 log_info("{sum(already_done)} / {length(all_dates)} output files already exist")
