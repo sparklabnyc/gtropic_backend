@@ -98,13 +98,13 @@ For maintainers of this repository, or for folks interested in contributing, bel
   mamba activate gtropic
 
   # Install pip-tools
-  pip3 install pip-tools
+  pip install pip-tools
 
   # Convert requirements.in -> requirements.txt
   pip-compile --generate-hashes requirements.in
 
   # Have pip install all Python dependencies
-  pip3 install --no-cache-dir --require-hashes -r requirements.txt
+  pip install --no-cache-dir --require-hashes -r requirements.txt
   ```
 
 [^6]: For future maintenance of Python dependencies, some useful commands:
@@ -119,7 +119,7 @@ For maintainers of this repository, or for folks interested in contributing, bel
       $ pip-compile --upgrade --generate-hashes requirements.in
 
       # Inside Docker (or any machine), install from the lockfile
-      $ pip3 install --require-hashes -r requirements.txt
+      $ pip install --require-hashes -r requirements.txt
       ```
 
 - It is also highly recommended to set up [pre-commit](https://pre-commit.com) hooks with:[^7]
@@ -201,6 +201,8 @@ gtropic_backend/
 ├── hooks/                            # Directory containing custom hook scripts
 ├── .lintr.R                          # Linting rules and style configuration for R code
 ├── .pre-commit-config.yaml           # Configuration for pre-commit hooks, automating code checks
+# Logging config:
+├── logging_config.json               # Logging config file for Python and R scripts
 # Documentation:
 ├── man/                              # Documentation directory with figures and help resources
 └── README.md                         # Project overview and usage documentation
@@ -212,27 +214,58 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 
 ## Development timeline
 
-And other random notes...
+- [x] 6/22: [LGC] Timeline updated
+- [x] 6/22: [LGC] Temporal inconsistency fix integrated into backend
+- [x] 6/22: [LGC] Wind radii metrics integrated into backend
+- [x] 6/22: [LGC] Flood metrics integrated into backend
+- [ ] 6/23: [LGC] Precipitation metrics integrated into backend
+- [ ] 6/23: [LGC] Population data by adm2 integrated into backend
+- [ ] 6/23: [LGC] File diff scripting finished
+- [ ] 6/23: [LGC] Demo Datavese has data uploaded
+- [ ] 6/24: [LGC] Draft of `get_data()` finished for frontend (dates, geography (continent, WHO region, etc), list columns to handle windows)
+- [ ] 6/24: [LGC] Draft of `plot_data()` started for frontend
+- [ ] 6/24: [LGC] Frontend package vignettes outlined (`get_data()`, `plot_data()`, versioning)
+- [ ] 6/25: [G-TROPIC MTG]
+- [ ] 6/29: [MA] Spring 2026 P30 presentation
+- [ ] 7/01: [LGC] Backend email functionality implemented
+- [ ] 7/01: [LGC] Harvard Dataverse has data uploaded privately
+- [ ] 7/01: [LGC] Draft of `plot_data()` finished for frontend
+- [ ] 7/01: [MA] Raw data source URLs compiled for licensing research
+- [ ] 7/01: [LJ, MA] Sanity checks for unrealistic values for exposures outlined (to be implemented as unit tests that email maintainers flagging unusual values, edge-case testing, etc.)
+- [ ] 7/01: [LJ, BGA, RMP] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
+- [ ] 7/02: [G-TROPIC MTG]
+- [ ] 7/08: [MA, LGC] LGC given remote ssh access to SPARKY
+- [ ] 7/08: [RMP/SPARK lab member] Licensing checks for raw data sources completed
+- [ ] 7/08: [SPARK lab member] Second SPARKY lab computer test of backend complete
+- [ ] 7/08: [LGC] Frontend package vignette drafts completed
+- [ ] 7/09: [G-TROPIC MTG]
+- [ ] 7/15: [MA, LGC] Cron scheduler implemented for backend to run on SPARKY computer 3x/wk
+- [ ] 7/15: [SPARK lab member] Vignette feedback from SPARK lab provided
+- [ ] 7/15: [LGC] Harvard Dataverse repo goes public
+- [ ] 7/16: [G-TROPIC MTG]
+- [ ] 7/23: [G-TROPIC MTG] (LGC away)
+- [ ] 7/30: [G-TROPIC MTG]
+- [ ] 8/05: [LGC] Vignette feedback from SPARK lab incorporated
+- [ ] 8/05: [LGC] Frontend package documentation website completed
+- [ ] 8/06: [G-TROPIC MTG]
+- [ ] 8/12: [LGC] Frontend package submitted to CRAN
+- [ ] 8/12: [???] Frontend package submitted to rOpenSci
+- [ ] 8/13: [G-TROPIC MTG]
+- [ ] 8/20: [G-TROPIC MTG]
+- [ ] 8/26: [LGC, ALL] ISEE slides drafted
+- [ ] 8/27: [G-TROPIC MTG]
+- [ ] 9/01: [LGC] ISEE 2026 Munich presentation
+- [ ] 9/03: [G-TROPIC MTG] (LGC away)
+- [ ] 9/10: [G-TROPIC MTG] (LGC away)
+- [ ] 9/17: [G-TROPIC MTG] (LGC away)
+- [ ] X/XX: [LJ] data paper draft finished
+- [ ] X/XX: [ALL] data paper comments provided
+- [ ] X/XX: [LJ] data paper comments incorporated, paper submitted
+- [ ] 10/01: [LGC] package paper draft finished
+- [ ] 10/15: [ALL] package paper comments provided
+- [ ] 10/30: [LGC] package paper comments incorporated, paper submitted
 
-- [x] 4/9: Lawrence finishes Lincole code review
-- [ ] 4/13: Lawrence finishes script to check diffs between locally available raw data and the data available online
-- [x] 4/13: Lawrence finishes Docker container script
-- [ ] 4/13: Lawrence updates population data repo to publish to harvard dataverse
-- [ ] 4/13: Lawrence publishes wind, population data to harvard dataverse (private repo for now)
-- [ ] 4/13: Lawrence tidies up gtropic-backend, population data repo, gtropic frontend package repo
-- [ ] 4/16: Github repos moved to SPARKY, existing pipeline tested on SPARKY
-- [ ] 4/23: gtropic frontend package v0.1 finished with get_data(): dates, geography (continent, WHO region, etc), list columns to handle windows
-- [ ] 4/30: gtropic frontend package v0.2 finished with plot_data()
-- [ ] 5/7: gtropic vignettes written on get_data(), plot_data(), versioning
-- [ ] 5/14: gtropic vignettes reviewed internally
-- [ ] 5/21: gtropic submitted to CRAN, rOpenSci
-- [ ] 5/XX: data paper, R package paper drafts finished
-- [ ] 4/XX: Team documents all open issues on gtropic frontend package repo
-- [ ] 4/XX: Majd syncs up precipitation exposure data code with gtropic-backend repo (paying attention to window) & validation
-- [ ] 4/XX: Lincole syncs up flood exposure data code with gtropic-backend repo (paying attention to window & validation)
-- [ ] Cron scheduler written to run gtropic backend pipeline on SPARKY 1x per week
-- [ ] 4/XX: Check on licensing for all data sources!!
-- [ ] advertise principles: usability, efficiency, timeliness, reproducibility, coverage, granularity, verifiability, validity, FAIR data principles, open-source, well-documented
-- [ ] add in sanity checks for unrealistic values for exposures. make unit tests that send emails to maintainers flagging unusual values!! edge-case testing, etc.
-- [ ] one col for modeled wind, and one for radii based category (for the storm, one factor with 4 levels)
-- [ ] backend filter: wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm?
+## Development notes
+
+- advertise principles: usability, efficiency, timeliness, reproducibility, coverage, granularity, verifiability, validity, FAIR data principles, open-source, well-documented
+- one col for modeled wind, and one for radii based category (for the storm, one factor with 4 levels)

@@ -16,19 +16,6 @@ WORKDIR /project
 RUN mkdir -p renv
 
 # =============================================================================
-# COPY RENV FILES BEFORE THE REST OF THE PROJECT
-# Docker builds images in layers. By copying renv.lock and activate.R first
-# (before copying your actual code), Docker can cache the expensive
-# renv::restore() step. As long as renv.lock doesn't change, Docker reuses
-# the cached layer even if your R scripts change — making rebuilds much faster.
-# =============================================================================
-COPY renv.lock renv.lock
-COPY .Rprofile .Rprofile
-COPY .stormwindmodel_sha .stormwindmodel_sha
-COPY renv/activate.R renv/activate.R
-COPY renv/settings.json renv/settings.json
-
-# =============================================================================
 # SYSTEM LIBRARIES
 # These are OS-level C/C++ libraries that R and Python packages compile against.
 # They must be installed before R/Python packages, because those packages
@@ -56,8 +43,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # rocker/r-ver:4.5.3 is built on Ubuntu 24.04.4 (Noble Numbat)
     # which ships Python 3.12.3 via apt.
     python3 \
+    python3-dev \
     python3-pip \
+    python3-venv \
     && rm -rf /var/lib/apt/lists/*
+
+# =============================================================================
+# COPY RENV FILES BEFORE THE REST OF THE PROJECT
+# Docker builds images in layers. By copying renv.lock and activate.R first
+# (before copying your actual code), Docker can cache the expensive
+# renv::restore() step. As long as renv.lock doesn't change, Docker reuses
+# the cached layer even if your R scripts change — making rebuilds much faster.
+# =============================================================================
+COPY renv.lock renv.lock
+COPY .Rprofile .Rprofile
+COPY renv/activate.R renv/activate.R
+COPY renv/settings.json renv/settings.json
 
 # =============================================================================
 # RESTORE R PACKAGES
@@ -70,6 +71,7 @@ RUN R -s -e "renv::restore()"
 # List of SHAs: https://github.com/geanders/stormwindmodel/commits/master/
 # This must be done separately from the rest of the restoration since
 # The stormwindmodel package is finnicky to install
+COPY .stormwindmodel_sha .stormwindmodel_sha
 RUN R -s -e " \
       lib <- .libPaths()[1]; \
       writeLines(lib, '/tmp/renv_lib') \
@@ -92,15 +94,20 @@ RUN R -s -e " \
 # SHA-256 before installing — this is the Python equivalent of what renv
 # does with its checksums.
 # =============================================================================
+# Create a venv and point all subsequent python/pip calls at it
+RUN python3 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN python --version
+
 COPY requirements.in requirements.in
 COPY requirements.txt requirements.txt
-RUN pip3 install --no-cache-dir --require-hashes -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # =============================================================================
-# HARVARD DATAVERSE CONFIG FILE
-# Needed by script 09
+# HARVARD DATAVERSE CONFIG FILE, LOGGING CONFIG FILE
 # =============================================================================
 COPY dataverse_config.json dataverse_config.json
+COPY logging_config.json logging_config.json
 
 # =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES

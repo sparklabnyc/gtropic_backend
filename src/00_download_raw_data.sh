@@ -35,7 +35,7 @@ print_header "Beginning G-TROPIC Raw Data Download" "-"
 mkdir -p data/raw/GHSL_POP data/intermediate data/final
 log " * Find downloaded raw data files in: data/raw/"
 log " * Also made data/intermediate/ and data/final/ if they didn't already exist"
-print_header "Step 1/4: Downloading GHSL population data" "-"
+print_header "Step 1/5: Downloading GHSL population data" "-"
 
 cd "$REPO_ROOT/data/raw/GHSL_POP"
 
@@ -62,7 +62,7 @@ for YEAR in $(seq 1980 5 2020); do
     find . -maxdepth 1 ! -name "*.tif" -type f -delete
 done
 
-print_header "Step 2/4: Downloading geoBoundaries data" "-"
+print_header "Step 2/5: Downloading geoBoundaries data" "-"
 cd "$REPO_ROOT/data/raw"
 
 if [[ -f "geoBoundariesCGAZ_ADM2.geojson" ]]; then
@@ -71,7 +71,7 @@ else
     curl -L -O https://github.com/wmgeolab/geoBoundaries/raw/main/releaseData/CGAZ/geoBoundariesCGAZ_ADM2.geojson
 fi
 
-print_header "Step 3/4: Downloading IBTrACS data" "-"
+print_header "Step 3/5: Downloading IBTrACS data" "-"
 cd "$REPO_ROOT/data/raw"
 
 if [[ -f "ibtracs.since1980.list.v04r01.csv" ]]; then
@@ -80,13 +80,22 @@ else
     curl -L -O https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.since1980.list.v04r01.csv
 fi
 
-print_header "Step 4/4: Downloading WHO regions data" "-"
+print_header "Step 4/5: Downloading WHO regions data" "-"
 cd "$REPO_ROOT/data/raw"
 
 if [[ -f "who-regions.csv" ]]; then
     log " * Skipping (data/raw/who-regions.csv already exists)."
 else
     curl -L -O "https://ourworldindata.org/grapher/who-regions.csv?v=1&csvType=full&useColumnShortNames=false"
+fi
+
+print_header "Step 5/5: Downloading Groundsource flood data" "-"
+cd "$REPO_ROOT/data/raw"
+
+if [[ -f "groundsource_2026.parquet" ]]; then
+    log " * Skipping (data/raw/groundsource_2026.parquet already exists)."
+else
+    curl -L -O "https://zenodo.org/records/18647054/files/groundsource_2026.parquet"
 fi
 
 cd "$REPO_ROOT"
