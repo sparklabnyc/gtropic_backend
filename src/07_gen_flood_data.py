@@ -1,6 +1,5 @@
-#!/usr/bin/env python3
 """
-06_gen_flood_data.py
+07_gen_flood_data.py
 Generates flood exposure metrics per ADM2 per flood event for each year 2000-2026
 
 Metrics:
