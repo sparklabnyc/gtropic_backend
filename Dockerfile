@@ -43,6 +43,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # rocker/r-ver:4.5.3 is built on Ubuntu 24.04.4 (Noble Numbat)
     # which ships Python 3.12.3 via apt.
     python3 \
+    python3-dev \
     python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
