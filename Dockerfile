@@ -104,10 +104,10 @@ COPY requirements.txt requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # =============================================================================
-# HARVARD DATAVERSE CONFIG FILE
-# Needed by script 09
+# HARVARD DATAVERSE CONFIG FILE, LOGGING CONFIG FILE
 # =============================================================================
 COPY dataverse_config.json dataverse_config.json
+COPY logging_config.json logging_config.json
 
 # =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES
