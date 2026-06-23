@@ -201,6 +201,8 @@ gtropic_backend/
 ├── hooks/                            # Directory containing custom hook scripts
 ├── .lintr.R                          # Linting rules and style configuration for R code
 ├── .pre-commit-config.yaml           # Configuration for pre-commit hooks, automating code checks
+# Logging config:
+├── logging_config.json               # Logging config file for Python and R scripts
 # Documentation:
 ├── man/                              # Documentation directory with figures and help resources
 └── README.md                         # Project overview and usage documentation

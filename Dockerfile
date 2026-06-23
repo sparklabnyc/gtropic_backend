@@ -16,19 +16,6 @@ WORKDIR /project
 RUN mkdir -p renv
 
 # =============================================================================
-# COPY RENV FILES BEFORE THE REST OF THE PROJECT
-# Docker builds images in layers. By copying renv.lock and activate.R first
-# (before copying your actual code), Docker can cache the expensive
-# renv::restore() step. As long as renv.lock doesn't change, Docker reuses
-# the cached layer even if your R scripts change — making rebuilds much faster.
-# =============================================================================
-COPY renv.lock renv.lock
-COPY .Rprofile .Rprofile
-COPY .stormwindmodel_sha .stormwindmodel_sha
-COPY renv/activate.R renv/activate.R
-COPY renv/settings.json renv/settings.json
-
-# =============================================================================
 # SYSTEM LIBRARIES
 # These are OS-level C/C++ libraries that R and Python packages compile against.
 # They must be installed before R/Python packages, because those packages
@@ -60,6 +47,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # =============================================================================
+# COPY RENV FILES BEFORE THE REST OF THE PROJECT
+# Docker builds images in layers. By copying renv.lock and activate.R first
+# (before copying your actual code), Docker can cache the expensive
+# renv::restore() step. As long as renv.lock doesn't change, Docker reuses
+# the cached layer even if your R scripts change — making rebuilds much faster.
+# =============================================================================
+COPY renv.lock renv.lock
+COPY .Rprofile .Rprofile
+COPY renv/activate.R renv/activate.R
+COPY renv/settings.json renv/settings.json
+
+# =============================================================================
 # RESTORE R PACKAGES
 # renv::restore() reads renv.lock and installs every R package at the exact
 # pinned version and source recorded there.
@@ -70,6 +69,7 @@ RUN R -s -e "renv::restore()"
 # List of SHAs: https://github.com/geanders/stormwindmodel/commits/master/
 # This must be done separately from the rest of the restoration since
 # The stormwindmodel package is finnicky to install
+COPY .stormwindmodel_sha .stormwindmodel_sha
 RUN R -s -e " \
       lib <- .libPaths()[1]; \
       writeLines(lib, '/tmp/renv_lib') \
@@ -94,7 +94,9 @@ RUN R -s -e " \
 # =============================================================================
 COPY requirements.in requirements.in
 COPY requirements.txt requirements.txt
-RUN pip3 install --no-cache-dir --require-hashes -r requirements.txt
+RUN pip3 install --no-cache-dir --require-hashes \
+    --break-system-packages \
+    -r requirements.txt
 
 # =============================================================================
 # HARVARD DATAVERSE CONFIG FILE
