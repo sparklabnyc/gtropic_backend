@@ -45,6 +45,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-dev \
     python3-pip \
+    python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 # =============================================================================
@@ -93,11 +94,14 @@ RUN R -s -e " \
 # SHA-256 before installing — this is the Python equivalent of what renv
 # does with its checksums.
 # =============================================================================
+# Create a venv and point all subsequent python/pip calls at it
+RUN python3 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN python --version
+
 COPY requirements.in requirements.in
 COPY requirements.txt requirements.txt
-RUN pip3 install --no-cache-dir --require-hashes \
-    --break-system-packages \
-    -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # =============================================================================
 # HARVARD DATAVERSE CONFIG FILE
