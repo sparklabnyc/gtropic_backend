@@ -62,7 +62,7 @@ run_step() {
     case "$ext" in
         sh)  bash "$script" ;;
         R)   Rscript "$script" ;;
-        py)  python3 "$script" ;;
+        py)  python "$script" ;;
         *)   error_echo "ERROR: Unknown script extension '.$ext' for $script"; exit 1 ;;
     esac
 
