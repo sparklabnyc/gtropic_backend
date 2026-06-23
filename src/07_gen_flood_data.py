@@ -53,7 +53,7 @@ OUTPUT_DIR = FINAL_DIR / "flood"
 EQUAL_AREA_CRS = "ESRI:54009"  # Mollweide — global equal-area
 
 # ── Logging ───────────────────────────────────────────────────────────────────
-init_logging("06")
+init_logging("07")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
