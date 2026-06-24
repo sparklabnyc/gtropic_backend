@@ -12,6 +12,7 @@ export TZ
 
 PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/06_precip"
 FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+TRACKER_FILE="${REPO_ROOT}/data/raw/era5_precip/latest_downloaded.txt"
 
 log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [6d] $*" >&2; }
 
@@ -37,6 +38,15 @@ PY
 CURRENT_YEAR=$(date +%Y)
 PREVIOUS_YEAR=$((CURRENT_YEAR - 1))
 CUTOFF_DATE=$(calc_date today_minus_days "$LOOKBACK_DAYS") || exit 2
+TRACKER_DATE=""
+TRACKER_YEAR=""
+
+if [ -f "$TRACKER_FILE" ]; then
+  TRACKER_DATE=$(tr -d '[:space:]' < "$TRACKER_FILE")
+  if [[ $TRACKER_DATE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    TRACKER_YEAR=${TRACKER_DATE:0:4}
+  fi
+fi
 
 is_leap_year() {
   local year=$1
@@ -60,12 +70,27 @@ PY
 }
 
 PREV_YEAR_MISSING=()
+CHECK_PREV_YEAR=0
 if [ ! -f "${FINAL_PRECIP_DIR}/${PREVIOUS_YEAR}.parquet" ]; then
+  CHECK_PREV_YEAR=1
+elif [ -n "$TRACKER_YEAR" ] && [ "$TRACKER_YEAR" -lt "$CURRENT_YEAR" ]; then
+  CHECK_PREV_YEAR=1
+fi
+
+if [ $CHECK_PREV_YEAR -eq 1 ]; then
   EXPECTED_DAYS=$(get_days_in_year $PREVIOUS_YEAR)
   PREV_YEAR_DIR="${PRECIP_CSV_DIR}/${PREVIOUS_YEAR}"
+  PREV_YEAR_END="${PREVIOUS_YEAR}-12-31"
+  PREV_CHECK_END="$PREV_YEAR_END"
+
+  if [ "$CUTOFF_DATE" \< "$PREV_CHECK_END" ]; then
+    PREV_CHECK_END="$CUTOFF_DATE"
+  fi
 
   for day_of_year in $(seq 1 "$EXPECTED_DAYS"); do
     date_check=$(calc_date add_days_from_ymd "$PREVIOUS_YEAR" 1 1 $((day_of_year - 1))) || exit 2
+    [ "$date_check" \> "$PREV_CHECK_END" ] && break
+
     csv_file="${PREV_YEAR_DIR}/precip_$(echo "$date_check" | tr '-' '_').csv"
     [ ! -f "$csv_file" ] && PREV_YEAR_MISSING+=("$date_check")
   done

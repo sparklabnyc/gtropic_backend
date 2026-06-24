@@ -20,6 +20,7 @@ SHAPEFILE="${REPO_ROOT}/data/raw/geoBoundariesCGAZ_ADM2.geojson"
 RAW_PRECIP_DIR="${REPO_ROOT}/data/raw/era5_precip"
 INTERMEDIATE_PRECIP_DIR="${REPO_ROOT}/data/intermediate/06_precip"
 FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+TRACKER_FILE="${RAW_PRECIP_DIR}/latest_downloaded.txt"
 
 log() {
   echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [06] $*"
@@ -35,18 +36,68 @@ log_section() {
   echo ""
 }
 
-calc_date() {
-  python3 - "$@" <<'PY'
-import sys
-from datetime import date, timedelta
+read_tracker_date() {
+  [ ! -f "$TRACKER_FILE" ] && { printf ''; return 0; }
 
-mode = sys.argv[1]
-if mode == "today_minus_days":
-    days = int(sys.argv[2])
-    print((date.today() - timedelta(days=days)).isoformat())
-else:
-    raise SystemExit(2)
-PY
+  local value
+  value=$(tr -d '[:space:]' < "$TRACKER_FILE")
+  [ -z "$value" ] && { printf ''; return 0; }
+
+  if [[ ! $value =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    error_log "ERROR: Invalid tracker date in $TRACKER_FILE: $value"
+    return 1
+  fi
+
+  printf '%s' "$value"
+}
+
+date_year() {
+  local value="$1"
+  [ -z "$value" ] && { printf ''; return 0; }
+  printf '%s' "${value:0:4}"
+}
+
+add_rebuild_year() {
+  local year="$1"
+  local existing
+
+  if [ ${#YEARS_TO_REBUILD[@]} -eq 0 ]; then
+    YEARS_TO_REBUILD+=("$year")
+    return 0
+  fi
+
+  for existing in "${YEARS_TO_REBUILD[@]}"; do
+    [ "$existing" = "$year" ] && return 0
+  done
+
+  YEARS_TO_REBUILD+=("$year")
+}
+
+year_has_csvs() {
+  local year="$1"
+  compgen -G "${INTERMEDIATE_PRECIP_DIR}/${year}/*.csv" > /dev/null
+}
+
+min_rebuild_year() {
+  local min_year="${YEARS_TO_REBUILD[0]}"
+  local year
+
+  for year in "${YEARS_TO_REBUILD[@]}"; do
+    [ "$year" -lt "$min_year" ] && min_year="$year"
+  done
+
+  printf '%s' "$min_year"
+}
+
+max_rebuild_year() {
+  local max_year="${YEARS_TO_REBUILD[0]}"
+  local year
+
+  for year in "${YEARS_TO_REBUILD[@]}"; do
+    [ "$year" -gt "$max_year" ] && max_year="$year"
+  done
+
+  printf '%s' "$max_year"
 }
 
 DRY_RUN=0
@@ -87,26 +138,42 @@ validate_prerequisites() {
   fi
 }
 
-cleanup_old_netcdfs() {
-  log_section "PHASE 4: CLEANUP OLD NETCDF FILES"
-  [ ! -d "$RAW_PRECIP_DIR" ] && { log "No raw data to clean"; return 0; }
+cleanup_year_inputs() {
+  local year="$1"
+  local current_year
+  current_year=$(date +%Y)
+  local parquet_file="${FINAL_PRECIP_DIR}/${year}.parquet"
+  local raw_year_dir="${RAW_PRECIP_DIR}/${year}"
+  local intermediate_year_dir="${INTERMEDIATE_PRECIP_DIR}/${year}"
 
-  local cutoff
-  cutoff=$(calc_date today_minus_days 31) || { error_log "ERROR: Could not compute cleanup cutoff"; return 1; }
-  local old_files
-  old_files=$(find "$RAW_PRECIP_DIR" -name "*.nc" -type f -newermt "$cutoff" -prune -o -type f -print 2>/dev/null | wc -l)
+  if [ "$year" -ge "$current_year" ]; then
+    log "Skipping cleanup for $year because it is not finalized"
+    return 0
+  fi
 
-  [ "$old_files" -eq 0 ] && { log "No old files to clean"; return 0; }
+  if [ ! -f "$parquet_file" ]; then
+    error_log "ERROR: Refusing to clean $year inputs because $parquet_file is missing"
+    return 1
+  fi
+
+  if [ ! -d "$raw_year_dir" ] && [ ! -d "$intermediate_year_dir" ]; then
+    log "No daily precipitation inputs to clean for $year"
+    return 0
+  fi
 
   if [ $DRY_RUN -eq 1 ]; then
-    log "Would delete $old_files old NetCDF files"
+    [ -d "$raw_year_dir" ] && log "Would delete $raw_year_dir"
+    [ -d "$intermediate_year_dir" ] && log "Would delete $intermediate_year_dir"
   else
-    find "$RAW_PRECIP_DIR" -name "*.nc" -type f -newermt "$cutoff" -prune -o -type f -delete 2>/dev/null
-    log "Deleted $old_files old NetCDF files"
+    [ -d "$raw_year_dir" ] && rm -rf "$raw_year_dir"
+    [ -d "$intermediate_year_dir" ] && rm -rf "$intermediate_year_dir"
+    log "Deleted finalized daily precipitation inputs for $year"
   fi
 }
 
 validate_prerequisites
+
+TRACKER_BEFORE=$(read_tracker_date) || exit 1
 
 log_section "PHASE 1: CHECK MISSING YEARS"
 
@@ -129,27 +196,64 @@ if [ $SKIP_FETCH -eq 0 ]; then
   fi
 fi
 
+TRACKER_AFTER=$(read_tracker_date) || exit 1
+
 if [ $SKIP_PARQUET -eq 0 ]; then
   log_section "PHASE 3: GENERATE PARQUET"
 
   CURRENT_YEAR=$(date +%Y)
-  LAST_COMPLETE_YEAR=$((CURRENT_YEAR - 1))
-  PARQUET_FILE="${FINAL_PRECIP_DIR}/${LAST_COMPLETE_YEAR}.parquet"
+  PREVIOUS_YEAR=$((CURRENT_YEAR - 1))
+  CURRENT_YEAR_PARQUET="${FINAL_PRECIP_DIR}/${CURRENT_YEAR}.parquet"
+  TRACKER_BEFORE_YEAR=$(date_year "$TRACKER_BEFORE")
+  TRACKER_AFTER_YEAR=$(date_year "$TRACKER_AFTER")
+  YEARS_TO_REBUILD=()
+  YEARS_TO_CLEANUP=()
 
-  if [ ! -f "$PARQUET_FILE" ]; then
+  if [ -z "$TRACKER_BEFORE" ]; then
+    log "No precipitation download tracker found; rebuilding only $CURRENT_YEAR"
+    add_rebuild_year "$CURRENT_YEAR"
+  elif [ "$TRACKER_AFTER" != "$TRACKER_BEFORE" ]; then
+    log "New precipitation downloads detected: $TRACKER_BEFORE -> $TRACKER_AFTER"
+    add_rebuild_year "$CURRENT_YEAR"
+
+    if [ "$TRACKER_BEFORE_YEAR" != "$CURRENT_YEAR" ] && [ "$TRACKER_AFTER_YEAR" = "$CURRENT_YEAR" ]; then
+      log "Download tracker reached $CURRENT_YEAR; finalizing $PREVIOUS_YEAR before cleanup"
+      add_rebuild_year "$PREVIOUS_YEAR"
+      year_has_csvs "$PREVIOUS_YEAR" && YEARS_TO_CLEANUP+=("$PREVIOUS_YEAR")
+    fi
+  else
+    log "No new precipitation downloads detected; skipping parquet regeneration"
+  fi
+
+  if [ ! -f "$CURRENT_YEAR_PARQUET" ] && year_has_csvs "$CURRENT_YEAR"; then
+    log "Current-year CSVs found but $CURRENT_YEAR.parquet is missing; regenerating"
+    add_rebuild_year "$CURRENT_YEAR"
+  fi
+
+  if [ ${#YEARS_TO_REBUILD[@]} -gt 0 ]; then
+    START_YEAR=$(min_rebuild_year)
+    END_YEAR=$(max_rebuild_year)
+
     if [ $DRY_RUN -eq 1 ]; then
-      log "Would generate parquet for $LAST_COMPLETE_YEAR"
+      log "Would regenerate parquet for $START_YEAR through $END_YEAR"
     else
-      if ! bash "$SCRIPT_GEN_PARQUET" --workers "$NUM_WORKERS" "$LAST_COMPLETE_YEAR"; then
+      if ! bash "$SCRIPT_GEN_PARQUET" --workers "$NUM_WORKERS" "$START_YEAR" "$END_YEAR"; then
         error_log "ERROR: Phase 3 failed. CSVs intact in data/intermediate/06_precip/"
         exit 1
       fi
+
+      if [ $SKIP_CLEANUP -eq 0 ] && [ ${#YEARS_TO_CLEANUP[@]} -gt 0 ]; then
+        log_section "PHASE 4: CLEANUP FINALIZED DAILY FILES"
+
+        for year in "${YEARS_TO_CLEANUP[@]}"; do
+          if ! cleanup_year_inputs "$year"; then
+            error_log "ERROR: Cleanup failed for $year"
+            exit 1
+          fi
+        done
+      fi
     fi
   fi
-fi
-
-if [ $SKIP_CLEANUP -eq 0 ]; then
-  cleanup_old_netcdfs
 fi
 
 log_section "COMPLETED"
