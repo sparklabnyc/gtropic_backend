@@ -73,18 +73,6 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 
 As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-To open an interactive development shell after the secrets are staged, use:
-```bash
-docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
-    -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
-    -v "$(pwd)/src:/project/src" \
-    -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
-    -v "$(pwd)/data:/project/data" \
-    -v "$(pwd)/logs:/project/logs" \
-    gtropic:dev --no-run
-```
-The `--no-run` flag tells the entrypoint to stage the secrets and then drop you into a shell instead of launching the pipeline.
-
 ### 6. Clean up
 
 There shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
@@ -114,8 +102,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 ```
 Alternatively, spin up an interactive container running from the dev image with:
 ```bash
-docker run --name debug -it \
-    --dns=1.1.1.1 --dns=8.8.8.8 \
+docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
     -v "$(pwd)/src:/project/src" \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
@@ -123,6 +110,7 @@ docker run --name debug -it \
     -v "$(pwd)/logs:/project/logs" \
     gtropic:dev --no-run
 ```
+The `--no-run` flag tells the entrypoint to stage the secrets and then drop you into a shell instead of launching the pipeline.
 
 Checkout the [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for a list of useful Docker commands.
 
