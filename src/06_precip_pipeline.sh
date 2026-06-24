@@ -35,6 +35,20 @@ log_section() {
   echo ""
 }
 
+calc_date() {
+  python3 - "$@" <<'PY'
+import sys
+from datetime import date, timedelta
+
+mode = sys.argv[1]
+if mode == "today_minus_days":
+    days = int(sys.argv[2])
+    print((date.today() - timedelta(days=days)).isoformat())
+else:
+    raise SystemExit(2)
+PY
+}
+
 DRY_RUN=0
 SKIP_FETCH=0
 SKIP_PARQUET=0
@@ -78,7 +92,7 @@ cleanup_old_netcdfs() {
   [ ! -d "$RAW_PRECIP_DIR" ] && { log "No raw data to clean"; return 0; }
 
   local cutoff
-  cutoff=$(date -v-31d '+%Y-%m-%d')
+  cutoff=$(calc_date today_minus_days 31) || { error_log "ERROR: Could not compute cleanup cutoff"; return 1; }
   local old_files
   old_files=$(find "$RAW_PRECIP_DIR" -name "*.nc" -type f -newermt "$cutoff" -prune -o -type f -print 2>/dev/null | wc -l)
 

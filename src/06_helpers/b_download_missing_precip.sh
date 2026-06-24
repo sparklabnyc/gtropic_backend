@@ -50,6 +50,12 @@ if [ $CHECK_EXIT -eq 0 ]; then
   exit 0
 fi
 
+if [ $CHECK_EXIT -gt 1 ]; then
+  error_log "Error: missing-date checker failed"
+  printf '%s\n' "$CHECK_OUTPUT" >&2
+  exit $CHECK_EXIT
+fi
+
 MISSING_DATES=$(echo "$CHECK_OUTPUT" | grep -E "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" || true)
 [ -z "$MISSING_DATES" ] && { error_log "Error: Could not extract missing dates"; exit 1; }
 
