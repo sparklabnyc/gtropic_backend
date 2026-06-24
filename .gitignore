@@ -8,3 +8,4 @@ logs/
 .positai
 __pycache__/
 dataverse_config.json
+.cdsapirc

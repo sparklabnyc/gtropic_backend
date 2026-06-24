@@ -13,8 +13,9 @@ docker build --target prod -t \
 # Run the gtropic production-ready pipeline
 # --dns flags speed up curl data downloads
 # --rm removes the container when it finishes running
-# -v flags mount data and logs dirs to ensure outputs persist
+# -v flags mount the secrets dir plus data and logs dirs
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+    -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
     gtropic:"$(git rev-parse --short HEAD)"
@@ -24,6 +25,7 @@ docker build --target dev -t gtropic:dev .
 
 # Run the gtropic development pipeline:
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+    -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
     -v "$(pwd)/src:/project/src" \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
@@ -34,6 +36,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 # Useful for debugging the image interactively.
 docker run --name debug -it \
     --dns=1.1.1.1 --dns=8.8.8.8 \
+    -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
     -v "$(pwd)/src:/project/src" \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
