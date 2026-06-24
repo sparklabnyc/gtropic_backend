@@ -32,8 +32,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
     -v "$(pwd)/logs:/project/logs" \
     gtropic:dev
 
-# Start a container but override entrypoint to drop into shell instead.
-# Useful for debugging the image interactively.
+# Start a dev container with secrets staged, but skip the pipeline and land in a shell.
 docker run --name debug -it \
     --dns=1.1.1.1 --dns=8.8.8.8 \
     -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
@@ -41,8 +40,7 @@ docker run --name debug -it \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
-    --entrypoint bash \
-    gtropic:dev
+    gtropic:dev --no-run
 
 # List all Docker containers (shows ID, image, status, name)
 # -a displays all containers, even those that have stopped

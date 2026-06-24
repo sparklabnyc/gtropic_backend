@@ -38,12 +38,12 @@ In order to protect these secrets, create a local gtropic secrets directory by r
 ```bash
 mkdir -p "$HOME/.config/gtropic/secrets/"
 ```
-We provide a templates for the two needed files that can be copied into the secrets directory with:
+We provide templates for the two needed files that can be copied into the secrets directory with:
 ```bash
 cp dataverse_config_template.json "$HOME/.config/gtropic/secrets/dataverse_config.json"
 cp .cdsapirc_template "$HOME/.config/gtropic/secrets/.cdsapirc"
 ```
-The copies living in the secrets directory can then be manually edited to include their respective API keys. These secrets will then be mounted to the Docker container at run time.[^2]
+The copies living in the secrets directory can then be manually edited to include their respective API keys. These runtime secret files are mounted into the Docker container at run time.[^2]
 
 [^2]: The container entrypoint copies secret files to the locations expected by the pipeline: `/root/.cdsapirc` for `cdsapi` and `/project/dataverse_config.json` for Dataverse uploads. If a secret is missing, the container exits immediately before the pipeline starts.
 
@@ -72,6 +72,18 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 > Note that the `-v` flags mount local `secrets/`, `data/` and `logs/` folders into the container so that 1) the secrets are present in the Docker container; and 2) data and log outputs persist after the container exits. Without the `secrets` flag, the pipeline would be unable to run, and without the `data` and `logs` flags, any files written inside the container would disappear once the run finishes.
 
 As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
+
+To open an interactive development shell after the secrets are staged, use:
+```bash
+docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+    -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
+    -v "$(pwd)/src:/project/src" \
+    -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
+    -v "$(pwd)/data:/project/data" \
+    -v "$(pwd)/logs:/project/logs" \
+    gtropic:dev --no-run
+```
+The `--no-run` flag tells the entrypoint to stage the secrets and then drop you into a shell instead of launching the pipeline.
 
 ### 6. Clean up
 
@@ -109,8 +121,7 @@ docker run --name debug -it \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
     -v "$(pwd)/data:/project/data" \
     -v "$(pwd)/logs:/project/logs" \
-    --entrypoint bash --rm \
-    gtropic:dev
+    gtropic:dev --no-run
 ```
 
 Checkout the [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for a list of useful Docker commands.
@@ -235,16 +246,17 @@ gtropic_backend/
 │   ├── 03_calc_pop_centroids.R       # Computes population-weighted centroids
 │   ├── 04_gen_best_track_data.R      # Models and generates wind exposure data
 │   ├── 05_gen_wr_track_data.R        # Models and generates wind radii exposure data
-│   ├── 06_gen_precip_data.sh         # Collates precipitation exposure data (TODO)
-│   ├── 07_gen_flood_data.py          # Collates flooding exposure data (TODO)
+│   ├── 06_precip_pipeline.sh         # Orchestrates precipitation download, parquet generation, and cleanup
+│   ├── 07_gen_flood_data.py          # Collates flooding exposure data
 │   ├── 08_stage_data_for_hdv.R       # Cleans up data files in preparation for hdv (TODO)
-│   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse (TODO)
+│   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
 │   ├── DataverseClient.py            # Python class to communicate w/Dataverse API
 │   ├── files_differ.py               # Helper fns checking updates to raw data files
 │   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
 │   ├── utils.py                      # Shared helper fns used across Python scripts
 │   └── utils.R                       # Shared helper fns used across R scripts
-├── run_gtropic_pipeline.sh           # Entry-point script to orchestrate & execute full pipeline
+├── docker_entrypoint.sh              # Stages mounted secrets and launches the container command
+├── run_gtropic_pipeline.sh           # Script to orchestrate & execute full pipeline, called by entrypoint
 # GitHub Actions config:
 ├── .github/                          # Directory containing GitHub Actions workflow definitions
 ├── .gitignore                        # Files ignored by Git version control
