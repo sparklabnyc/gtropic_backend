@@ -102,7 +102,8 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 ```
 Alternatively, spin up an interactive container running from the dev image with:
 ```bash
-docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+docker run --name debug -it \
+    --dns=1.1.1.1 --dns=8.8.8.8 \
     -v "$HOME/.config/gtropic/secrets:/run/secrets:ro" \
     -v "$(pwd)/src:/project/src" \
     -v "$(pwd)/run_gtropic_pipeline.sh:/project/run_gtropic_pipeline.sh" \
