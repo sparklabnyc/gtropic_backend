@@ -31,7 +31,7 @@ def _all_hours_present(path: Path) -> bool:
     import xarray as xr
 
     requested = {int(t.split(":")[0]) for t in _TIME_SLOTS}
-    ds = xr.open_dataset(path)
+    ds = xr.open_dataset(path, engine="netcdf4")
     returned = set(ds.valid_time.dt.hour.values)
     ds.close()
     return requested == returned

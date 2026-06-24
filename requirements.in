@@ -4,6 +4,7 @@
 cdsapi>=0.7.7
 exactextract>=0.3.0
 geopandas>=1.1.3
+netCDF4>=1.7.4
 numpy>=2.4.3
 pandas>=3.0.2
 pre-commit>=4.6.0

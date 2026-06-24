@@ -47,7 +47,11 @@ The copies living in the secrets directory can then be manually edited to includ
 
 [^2]: The container entrypoint copies secret files to the locations expected by the pipeline: `/root/.cdsapirc` for `cdsapi` and `/project/dataverse_config.json` for Dataverse uploads. If a secret is missing, the container exits immediately before the pipeline starts.
 
-### 4. Build the production-ready docker image
+### 4. Accept ERA5 licenses
+
+In order for your CDS API key to work downloading the ERA5 data, the required licenses must be accepted at this link: https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land?tab=download#manage-licences
+
+### 5. Build the production-ready docker image
 
 Build a production-ready docker image the pipeline will run on with:[^3]
 ```bash
@@ -57,7 +61,7 @@ docker build --target prod -t \
 
 [^3]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching, but there is also no need to rebuild the image unless changes have been made to any of the following files since your last build: `renv.lock`, `.Rprofile`, `.stormwindmodel_sha`, `renv/activate.R`, `renv/settings.json`, `Dockerfile`, `.dockerignore`, `run_gtropic_pipeline.sh`, or any of the `src/` files.
 
-### 5. Run the pipeline
+### 6. Run the pipeline
 Run the pipeline with:[^4]
 ```bash
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
@@ -73,7 +77,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 
 As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-### 6. Clean up
+### 7. Clean up
 
 There shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
 
