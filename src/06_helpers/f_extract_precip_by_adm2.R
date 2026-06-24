@@ -12,7 +12,7 @@ suppressPackageStartupMessages({
   library(terra)
 })
 source(here("src", "utils.R"))
-init_logging("06")
+init_logging("6f")
 terra::terraOptions(progress = 0)
 options(exactextractr.progress = FALSE)
 
@@ -75,13 +75,13 @@ if (args$num_workers > max_workers) {
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-precip_nc_dir <- here(raw_dir, "era5_precip")
-output_dir <- here("data", "processed", "precip")
+precip_nc_dir <- here("data", "raw", "era5_precip")
+output_dir <- here("data", "intermediate", "06_precip")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
 nc_path <- function(current_date) {
-  here(
+  file.path(
     precip_nc_dir,
     format(current_date, "%Y"),
     sprintf("era5_p_daily_%s.nc", format(current_date, "%Y-%m-%d"))
@@ -89,7 +89,7 @@ nc_path <- function(current_date) {
 }
 
 precip_csv_path <- function(current_date) {
-  here(
+  file.path(
     output_dir,
     format(current_date, "%Y"),
     sprintf("precip_%s.csv", format(current_date, "%Y_%m_%d"))
@@ -122,7 +122,8 @@ load_precip_raster <- function(current_date) {
 #'
 #' Loads the ERA5-Land total precipitation raster stack for \code{current_date},
 #' runs \code{exact_extract} with area weights, and writes a CSV to
-#' \code{output_dir/<year>/<YYYY_MM_DD>.csv}. Each row is one ADM2 polygon;
+#' \code{data/intermediate/06_precip/<year>/precip_<YYYY_MM_DD>.csv}.
+#' Each row is one ADM2 polygon;
 #' columns are \code{shapeID} plus \code{hour_<H>_cm} (area-weighted mean,
 #' metres → cm) and \code{hour_<H>_vol_m3} (area-weighted sum) for each of
 #' the 8 three-hourly ERA5-Land time steps (H = 0, 3, …, 21).

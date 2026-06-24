@@ -1,19 +1,20 @@
 import argparse
+import logging
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-import cdsapi
-import xarray as xr
+_SRC_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_SRC_DIR))
+
+from utils import ROOT_DIR, init_logging  # noqa: E402
 
 # Constants --------------------------------------------------------------------
 _VARIABLE = "total_precipitation"
 _DNAME = "p"
 _TIME_SLOTS = ["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]
 
-_SCRIPT_DIR = Path(__file__).resolve().parent
-_PROJECT_ROOT = _SCRIPT_DIR.parent
-_DATA_DIR = _PROJECT_ROOT / "data" / "raw" / "era5_precip"
+_DATA_DIR = ROOT_DIR / "data" / "raw" / "era5_precip"
 _TRACKER_FILE = _DATA_DIR / "latest_downloaded.txt"
 
 
@@ -27,6 +28,8 @@ def _nc_path(current_date: date) -> Path:
 
 
 def _all_hours_present(path: Path) -> bool:
+    import xarray as xr
+
     requested = {int(t.split(":")[0]) for t in _TIME_SLOTS}
     ds = xr.open_dataset(path)
     returned = set(ds.valid_time.dt.hour.values)
@@ -34,7 +37,7 @@ def _all_hours_present(path: Path) -> bool:
     return requested == returned
 
 
-def _download_day(client: cdsapi.Client, current_date: date) -> None:
+def _download_day(client, current_date: date) -> None:
     target = _nc_path(current_date)
     if target.exists():
         return
@@ -93,10 +96,13 @@ def _parse_args() -> argparse.Namespace:
 
 # Main -------------------------------------------------------------------------
 if __name__ == "__main__":
+    import cdsapi
+
+    init_logging("6e")
     args = _parse_args()
 
     if args.start_date > args.end_date:
-        print("start_date must be on or before end_date", file=sys.stderr)
+        logging.error("start_date must be on or before end_date")
         sys.exit(1)
 
     client = cdsapi.Client()
@@ -106,13 +112,13 @@ if __name__ == "__main__":
         try:
             _download_day(client, d)
             _update_tracker(d)
-            print(f"Downloaded {d}")
+            logging.info("Downloaded %s", d)
         except Exception as exc:
-            print(f"Failed {d}: {exc}", file=sys.stderr)
+            logging.error("Failed %s: %s", d, exc)
             failed.append(d)
 
     if failed:
-        print(f"\n{len(failed)} day(s) failed:", file=sys.stderr)
+        logging.error("%s day(s) failed:", len(failed))
         for d in failed:
-            print(f"  {d}", file=sys.stderr)
+            logging.error("  %s", d)
         sys.exit(1)

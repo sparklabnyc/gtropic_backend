@@ -7,19 +7,26 @@ R -s -e "renv::snapshot(prompt = FALSE)"
 ###############################################################
 DATA_DIR="./data"
 LOG_DIR="./logs"
-export TZ='America/New_York'
+
+# Read in logging config
+LOGGING_CONFIG="logging_config.json"
+INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
+ERROR_LEVEL_EMOJI=$(jq -r '.level_emojis.error' "$LOGGING_CONFIG")
+TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
+TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
+export TZ
 
 ###############################################################
 # LOGGING
 ###############################################################
-log() { echo "$(date '+%Y-%m-%d %H:%M:%S') ℹ️ [MA] $*"; }
-error_echo() { echo "$(date '+%Y-%m-%d %H:%M:%S') ❌ [MA] $*"; }
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [MA] $*"; }
+error_echo() { echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [MA] $*"; }
 
 print_header() {
     local text=" $1 "
     local char="${2:-=}"
     local pad=$(( (80 - ${#text}) / 2 ))
-    printf "%s ℹ️ [MA]" "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf "%s $INFO_LEVEL_EMOJI [MA]" "$(date +"$TIME_FORMAT")"
     printf '%*s' "$pad" '' | tr ' ' "$char"
     printf '%s' "$text"
     printf '%*s\n' $(( 80 - pad - ${#text} )) '' | tr ' ' "$char"
@@ -33,7 +40,7 @@ print_header() {
 mkdir -p "$DATA_DIR" "$LOG_DIR"
 
 # Open a single timestamped log file for this entire run.
-# All output from every step — plus [main] messages — goes here.
+# All output from every step, plus [MA] messages, goes here.
 TIMESTAMP="$(date '+%m-%d-%Y_%H-%M-%S')"
 LOG_FILE="$LOG_DIR/${TIMESTAMP}.txt"
 
@@ -49,7 +56,7 @@ log "Data directory: $DATA_DIR"
 # STEP RUNNER
 ###############################################################
 
-# run_step <step_name> <script_path>
+# run_step <script_path>
 #
 # Runs a .sh, .R, or .py script, streaming its stdout/stderr into the
 # already-open log file. Exits the pipeline immediately on failure.
@@ -79,5 +86,8 @@ run_step "src/00_download_raw_data.sh"
 run_step "src/01_interpolate_pop_raster.R"
 run_step "src/03_calc_pop_centroids.R"
 run_step "src/04_gen_best_track_data.R"
+run_step "src/05_gen_wr_track_data.R"
+run_step "src/06_precip_pipeline.sh"
+run_step "src/07_gen_flood_data.py"
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"

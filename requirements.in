@@ -1,6 +1,7 @@
 # Core Python dependencies for the G-TROPIC backend
 # Can edit by hand!
 
+cdsapi>=0.7.7
 exactextract>=0.3.0
 geopandas>=1.1.3
 numpy>=2.4.3

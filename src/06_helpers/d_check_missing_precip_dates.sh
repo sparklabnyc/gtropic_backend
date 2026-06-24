@@ -1,9 +1,19 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -u
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-PRECIP_DIR="${PROJECT_ROOT}/data/processed/precip"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT" || exit
+
+LOGGING_CONFIG="logging_config.json"
+INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
+TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
+TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
+export TZ
+
+PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/06_precip"
+FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [6d] $*" >&2; }
 
 CURRENT_YEAR=$(date +%Y)
 PREVIOUS_YEAR=$((CURRENT_YEAR - 1))
@@ -24,9 +34,9 @@ get_day_of_year() {
 }
 
 PREV_YEAR_MISSING=()
-if [ ! -f "${PRECIP_DIR}/${PREVIOUS_YEAR}/precip_${PREVIOUS_YEAR}.parquet" ]; then
+if [ ! -f "${FINAL_PRECIP_DIR}/${PREVIOUS_YEAR}.parquet" ]; then
   EXPECTED_DAYS=$(get_days_in_year $PREVIOUS_YEAR)
-  PREV_YEAR_DIR="${PRECIP_DIR}/${PREVIOUS_YEAR}"
+  PREV_YEAR_DIR="${PRECIP_CSV_DIR}/${PREVIOUS_YEAR}"
 
   for day_of_year in $(seq 1 "$EXPECTED_DAYS"); do
     date_check=$(date -j -f "%Y-%m-%d" -v+$((day_of_year - 1))d "${PREVIOUS_YEAR}-01-01" +"%Y-%m-%d")
@@ -36,7 +46,7 @@ if [ ! -f "${PRECIP_DIR}/${PREVIOUS_YEAR}/precip_${PREVIOUS_YEAR}.parquet" ]; th
 fi
 
 CURR_YEAR_MISSING=()
-CURR_YEAR_DIR="${PRECIP_DIR}/${CURRENT_YEAR}"
+CURR_YEAR_DIR="${PRECIP_CSV_DIR}/${CURRENT_YEAR}"
 mkdir -p "$CURR_YEAR_DIR"
 CUTOFF_DAY_OF_YEAR=$(get_day_of_year "$CUTOFF_DATE")
 
@@ -51,9 +61,11 @@ done
 TOTAL_MISSING=$((${#PREV_YEAR_MISSING[@]} + ${#CURR_YEAR_MISSING[@]}))
 
 if [ $TOTAL_MISSING -eq 0 ]; then
+  log "No missing precipitation dates found"
   exit 0
 fi
 
+log "Missing $TOTAL_MISSING precipitation date(s)"
 [ ${#PREV_YEAR_MISSING[@]} -gt 0 ] && printf '%s\n' "${PREV_YEAR_MISSING[@]}"
 [ ${#CURR_YEAR_MISSING[@]} -gt 0 ] && printf '%s\n' "${CURR_YEAR_MISSING[@]}"
 
