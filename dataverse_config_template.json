@@ -6,6 +6,6 @@
   "contact_email": "email_address@institution.edu",
   "contact_name": "Last Name, First Name",
   "dataverse_alias": "PLACE DATAVERSE ALIAS HERE",
-  "master_doi": "doi:10.7910/DVN/XXXXXXX",
+  "primary_doi": "doi:10.7910/DVN/XXXXXXX",
   "year_dataset_title_template": "G-TROPIC: {year}"
 }
