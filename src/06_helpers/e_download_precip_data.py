@@ -105,7 +105,7 @@ if __name__ == "__main__":
         logging.error("start_date must be on or before end_date")
         sys.exit(1)
 
-    client = cdsapi.Client()
+    client = cdsapi.Client(quiet=True, progress=False)
     failed: list[date] = []
 
     for d in _date_range(args.start_date, args.end_date):

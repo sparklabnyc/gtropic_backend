@@ -30,10 +30,15 @@ error_log() {
   echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [06] $*" >&2
 }
 
-log_section() {
-  echo ""
-  log "== $1 =="
-  echo ""
+print_header() {
+  local text=" $1 "
+  local char="${2:--}"
+  local pad=$(( (80 - ${#text}) / 2 ))
+
+  printf "%s $INFO_LEVEL_EMOJI [06]" "$(date +"$TIME_FORMAT")"
+  printf '%*s' "$pad" '' | tr ' ' "$char"
+  printf '%s' "$text"
+  printf '%*s\n' $(( 80 - pad - ${#text} )) '' | tr ' ' "$char"
 }
 
 read_tracker_date() {
@@ -118,7 +123,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_prerequisites() {
-  log_section "PRE-FLIGHT VALIDATION"
+  print_header "PRE-FLIGHT VALIDATION" "-"
   local errors=0
 
   for script in "$SCRIPT_DOWNLOAD_MISSING" "$SCRIPT_GEN_PARQUET" "$SCRIPT_CHECK_YEARS"; do
@@ -175,7 +180,7 @@ validate_prerequisites
 
 TRACKER_BEFORE=$(read_tracker_date) || exit 1
 
-log_section "PHASE 1: CHECK MISSING YEARS"
+print_header "PHASE 1: CHECK MISSING YEARS" "-"
 
 if bash "$SCRIPT_CHECK_YEARS"; then
   log "Annual precipitation parquets are up to date"
@@ -184,7 +189,7 @@ else
 fi
 
 if [ $SKIP_FETCH -eq 0 ]; then
-  log_section "PHASE 2: FETCH AND EXTRACT"
+  print_header "PHASE 2: FETCH AND EXTRACT" "-"
 
   if [ $DRY_RUN -eq 1 ]; then
     bash "$SCRIPT_DOWNLOAD_MISSING" --workers "$NUM_WORKERS" --dry-run
@@ -199,7 +204,7 @@ fi
 TRACKER_AFTER=$(read_tracker_date) || exit 1
 
 if [ $SKIP_PARQUET -eq 0 ]; then
-  log_section "PHASE 3: GENERATE PARQUET"
+  print_header "PHASE 3: GENERATE PARQUET" "-"
 
   CURRENT_YEAR=$(date +%Y)
   PREVIOUS_YEAR=$((CURRENT_YEAR - 1))
@@ -243,7 +248,7 @@ if [ $SKIP_PARQUET -eq 0 ]; then
       fi
 
       if [ $SKIP_CLEANUP -eq 0 ] && [ ${#YEARS_TO_CLEANUP[@]} -gt 0 ]; then
-        log_section "PHASE 4: CLEANUP FINALIZED DAILY FILES"
+        print_header "PHASE 4: CLEANUP FINALIZED DAILY FILES" "-"
 
         for year in "${YEARS_TO_CLEANUP[@]}"; do
           if ! cleanup_year_inputs "$year"; then
@@ -256,5 +261,5 @@ if [ $SKIP_PARQUET -eq 0 ]; then
   fi
 fi
 
-log_section "COMPLETED"
+print_header "COMPLETED" "-"
 exit 0

@@ -73,7 +73,7 @@ run_step() {
         *)   error_echo "ERROR: Unknown script extension '.$ext' for $script"; exit 1 ;;
     esac
 
-    print_header "Completed script: $script"
+    print_header "Completed script: $script" "-"
 }
 
 ###############################################################

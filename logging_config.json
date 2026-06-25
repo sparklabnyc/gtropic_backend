@@ -1,11 +1,11 @@
 {
   "level_emojis": {
-    "trace": "🔍",
-    "debug": "🐛",
+    "trace": "🔍 ",
+    "debug": "🐛 ",
     "info": "ℹ️ ",
-    "warning": "❗",
-    "error": "❌",
-    "fatal": "💀"
+    "warning": "❗ ",
+    "error": "❌ ",
+    "fatal": "💀 "
   },
   "time_format": "%Y-%m-%d %H:%M:%S %Z",
   "time_zone": "America/New_York"
