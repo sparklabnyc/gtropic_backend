@@ -1,91 +1,245 @@
 # Package imports --------------------------------------------------------------
-library(here)
+suppressPackageStartupMessages({
+  library(argparse)
+  library(dplyr)
+  library(future)
+  library(furrr)
+  library(here)
+  library(readr)
+})
 source(here("src", "utils.R"))
 init_logging("02")
-library(dplyr)
-library(readr)
+terra::terraOptions(progress = 0)
+
+# Argument parsing -------------------------------------------------------------
+parser <- ArgumentParser(
+  description = paste(
+    "Calculate population totals for each ADM2 region",
+    "across all interpolated population raster files."
+  )
+)
+parser$add_argument(
+  "--num_workers",
+  type = "integer",
+  default = 1L,
+  metavar = "N",
+  help = paste(
+    "Number of parallel workers for processing raster files.",
+    "1 (default) runs sequentially. Values > 1 use a multisession plan.",
+    "Automatically capped at floor(availableCores() / 2) to prevent",
+    "memory exhaustion and speed degradation."
+  )
+)
+
+args <- parser$parse_args()
+
+max_workers <- max(1L, parallelly::availableCores() %/% 2L)
+
+if (args$num_workers > max_workers) {
+  log_warn(paste(
+    "num_workers={args$num_workers} exceeds {max_workers}",
+    "(half of the {parallelly::availableCores()} cores available).",
+    "Lowering to {max_workers} to prevent speed degradation and memory issues."
+  ))
+  args$num_workers <- max_workers
+}
+
+num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 output_dir <- here(int_dir, "02_pop_data_by_adm2")
+loss_dir <- here(int_dir, "02_pop_data_loss")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(loss_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load data and set file paths -------------------------------------------------
-# 0b.Load data and set file paths
-all_adm_borders <- sf::st_read(here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson"))
-pop_raster <- terra::rast(here(int_dir, "01_interpolated_pop_data", "2020.tif"))
-countries <- c(unique(all_adm_borders$shapeGroup))
+adm2_geojson <- sf::st_read(
+  here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson"),
+  quiet = TRUE
+)
 
-# 1.Run process global population by ADM2
-for (raster_country in countries) {
-  cat(raster_country)
+pop_dir <- here(int_dir, "01_interpolated_pop_data")
+pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
-  # Create raster of administrative unit boundaries
-  admin_borders <- all_adm_borders |> filter(shapeGroup == raster_country)
+# Helper fns -------------------------------------------------------------------
+#' Calculate population totals for a single year
+#'
+#' Loads one interpolated raster, extracts weighted population totals for all
+#' ADM2 polygons, writes the per-year ADM2 CSV, and writes a per-year loss CSV.
+process_year <- function(pop_file, adm2_geojson, output_dir, loss_dir) {
+  options(exactextractr.progress = FALSE)
+  terra::terraOptions(progress = 0)
 
-  vector_admin_borders <- terra::vect(admin_borders)
+  pop_raster <- terra::rast(pop_file)
+  year <- get_year_from_path(pop_file)
+  layer_name <- names(pop_raster)[1]
+  countries <- unique(adm2_geojson$shapeGroup)
 
-  adm_template <- terra::rast(vector_admin_borders, res = 0.008333333)
-  rast_adm_data <- terra::rasterize( # 1-km resolution raster of ADM2 ID
-    vector_admin_borders,
-    adm_template,
-    field = "shapeID"
-  )
+  results_list <- list()
+  skipped <- character(0)
 
-  # Clip population raster (1-km raster of population)
-  clipped_pop <- terra::crop(
-    pop_raster,
-    terra::vect(admin_borders),
-    snap = "in",
-    mask = TRUE, touches = TRUE
-  )
+  for (ctry in countries) {
+    borders <- adm2_geojson |> dplyr::filter(shapeGroup == ctry)
 
-  # Calculate pop per ADM2 and convert to df (Match pop & ADM2 ID rasters)
-  resample_adm_data <- terra::resample(rast_adm_data, clipped_pop)
+    country_result <- tryCatch(
+      {
+        pop <- terra::extract(pop_raster, borders, weights = TRUE) |>
+          dplyr::group_by(ID) |>
+          dplyr::summarise(
+            pop = sum(.data[[layer_name]] * weight, na.rm = TRUE),
+            .groups = "drop"
+          )
 
-  adm_data_df <- c(clipped_pop, resample_adm_data) |>
-    as.data.frame() |>
-    rename(pop = 1) |>
-    zoo::na.locf() |>
-    group_by(shapeID) |>
-    summarize(adm_pop = sum(pop))
+        borders_df <- borders |>
+          sf::st_drop_geometry() |>
+          dplyr::mutate(ID = dplyr::row_number())
 
-  if (exists("results_df")) {
-    results_df <- bind_rows(results_df, adm_data_df)
-  } else {
-    results_df <- adm_data_df
+        pop |>
+          dplyr::left_join(borders_df, by = "ID") |>
+          dplyr::transmute(
+            year = year,
+            shapeID = shapeID,
+            country = shapeGroup,
+            adm2 = shapeName,
+            pop = pop
+          )
+      },
+      error = function(e) {
+        skipped <<- c(skipped, paste0(ctry, ": ", conditionMessage(e)))
+        NULL
+      }
+    )
+
+    if (!is.null(country_result)) {
+      results_list[[length(results_list) + 1L]] <- country_result
+    }
   }
+
+  results_df <- if (length(results_list) > 0) {
+    dplyr::bind_rows(results_list)
+  } else {
+    dplyr::tibble(
+      year = integer(),
+      shapeID = character(),
+      country = character(),
+      adm2 = character(),
+      pop = double()
+    )
+  }
+
+  out_csv <- here(output_dir, paste0(year, ".csv"))
+  write_csv(results_df, out_csv)
+
+  total <- terra::global(pop_raster, fun = "sum", na.rm = TRUE)[[1]]
+  kept <- sum(results_df$pop, na.rm = TRUE)
+  loss_df <- dplyr::tibble(
+    year = year,
+    total = total,
+    kept = kept,
+    loss = total - kept,
+    loss_pct = if (isTRUE(total == 0)) NA_real_ else (1 - kept / total) * 100
+  )
+
+  write_csv(loss_df, here(loss_dir, paste0(year, ".csv")))
+
+  list(
+    year = year,
+    ok = TRUE,
+    error = NULL,
+    skipped = skipped,
+    loss = loss_df
+  )
 }
 
-# save data
-write_csv(results_df, here(output_dir, "2020.csv"))
+# Build & filter jobs ----------------------------------------------------------
+# Skip files whose CSVs already exist.
+already_done <- vapply(pop_files, function(f) {
+  file.exists(here(output_dir, paste0(get_year_from_path(f), ".csv")))
+}, logical(1))
+pending_files <- pop_files[!already_done]
 
-# 2. Total population and amount lost
-1 - sum(results_df$adm_pop) / terra::global(pop_raster, fun = "sum") # 0.4# lost
+log_info("{sum(already_done)}/{length(pop_files)} output files already exist")
+log_info("{length(pending_files)} files to generate")
 
-#-------------------------------------------------------------------------------
-# 3. Use terra::extract and iterate over country
-for (raster_country in countries) {
-  print(raster_country)
-
-  # Create raster of administrative unit boundaries
-  admin_borders <- all_adm_borders |> filter(shapeGroup == raster_country)
-
-  pop <- terra::extract(pop_raster, admin_borders, weights = TRUE) |>
-    group_by(ID) |>
-    summarise(pop_sum = sum(GHS_POP_E2020_GLOBE_R2023A_4326_30ss_V1_0 * weight))
-  pop_adm2_data <- data.frame(
-    shapeID = admin_borders$shapeID,
-    pop = pop$pop_sum,
-    country = admin_borders$shapeGroup,
-    adm2 = admin_borders$shapeName
-  )
-
-  if (exists("results_df")) {
-    results_df <- bind_rows(results_df, pop_adm2_data)
-  } else {
-    results_df <- pop_adm2_data
-  }
+# Set parallel plan from CLI args ----------------------------------------------
+# Switch to plan(sequential) for debugging.
+if (num_workers > 1L) {
+  plan(multisession, workers = num_workers)
+  log_info("using {num_workers} workers (multisession)")
+} else {
+  plan(sequential)
+  log_info("using 1 worker (sequential)")
 }
 
-# compute percentage of lost data
-1 - (sum(results_df$pop) / terra::global(pop_raster, fun = "sum")) # 0.01362118
+# Run in parallel --------------------------------------------------------------
+results <- future_map(
+  pending_files,
+  function(pop_file) {
+    year <- get_year_from_path(pop_file)
+
+    tryCatch(
+      {
+        process_year(pop_file, adm2_geojson, output_dir, loss_dir)
+      },
+      error = function(e) {
+        list(
+          year = year,
+          ok = FALSE,
+          error = conditionMessage(e),
+          skipped = character(0),
+          loss = NULL
+        )
+      }
+    )
+  },
+  .options = furrr_options(seed = TRUE),
+  .progress = FALSE
+)
+
+# Log from main process --------------------------------------------------------
+purrr::walk(results, function(r) {
+  if (r$ok) {
+    if (length(r$skipped) > 0L) {
+      log_warn(
+        "year {r$year} skipped countries: {paste(r$skipped, collapse = '; ')}"
+      )
+    }
+    log_info("year {r$year} complete")
+  } else {
+    log_error("year {r$year} failed: {r$error}")
+  }
+})
+
+failed <- Filter(function(r) !r$ok, results)
+if (length(failed) > 0L) {
+  failed_years <- sapply(failed, `[[`, "year")
+  log_error(
+    "{length(failed)} year(s) failed: {paste(failed_years, collapse = ', ')}"
+  )
+}
+
+# Bind per-year loss outputs ---------------------------------------------------
+loss_files <- sort(
+  list.files(loss_dir, pattern = "^[0-9]{4}\\.csv$", full.names = TRUE)
+)
+all_years_loss <- if (length(loss_files) > 0L) {
+  dplyr::bind_rows(lapply(loss_files, function(f) {
+    read_csv(f, show_col_types = FALSE)
+  }))
+} else {
+  dplyr::tibble(
+    year = integer(),
+    total = double(),
+    kept = double(),
+    loss = double(),
+    loss_pct = double()
+  )
+}
+
+write_csv(all_years_loss, here(loss_dir, "all_years_loss.csv"))
+
+if (length(failed) > 0L) {
+  quit(status = 1)
+} else {
+  log_info("population totals calculation completed for all years")
+}
