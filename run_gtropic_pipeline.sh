@@ -84,6 +84,7 @@ run_step() {
 
 run_step "src/00_download_raw_data.sh"
 run_step "src/01_interpolate_pop_raster.R"
+run_step "src/02_process_pop_data.R"
 run_step "src/03_calc_pop_centroids.R"
 run_step "src/04_gen_best_track_data.R"
 run_step "src/05_gen_wr_track_data.R"

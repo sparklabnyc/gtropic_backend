@@ -277,7 +277,7 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 - [x] 6/24: [LGC] Precipitation metrics integrated into backend
 - [x] 6/24: [LGC] Population data by adm2 integrated into backend
 - [x] 6/24: [LGC] File diff scripting finished
-- [ ] 6/25: [G-TROPIC MTG]
+- [x] 6/25: [G-TROPIC MTG]
 - [ ] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
 - [ ] 6/29: [ALL] Variable names standardized (provenance clear)
 - [ ] 6/29: [LGC] Draft of `get_data()` finished for frontend (dates, geography (continent, WHO region, etc), list columns to handle windows)

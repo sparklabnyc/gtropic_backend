@@ -2,13 +2,13 @@
 suppressPackageStartupMessages({
   library(argparse)
   library(dplyr)
-  library(future)
-  library(furrr)
+  library(exactextractr)
   library(here)
   library(readr)
 })
 source(here("src", "utils.R"))
 init_logging("02")
+options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
 
 # Argument parsing -------------------------------------------------------------
@@ -19,32 +19,24 @@ parser <- ArgumentParser(
   )
 )
 parser$add_argument(
-  "--num_workers",
+  "--chunk_size",
   type = "integer",
-  default = 1L,
+  default = 2000L,
   metavar = "N",
   help = paste(
-    "Number of parallel workers for processing raster files.",
-    "1 (default) runs sequentially. Values > 1 use a multisession plan.",
-    "Automatically capped at floor(availableCores() / 2) to prevent",
-    "memory exhaustion and speed degradation."
+    "Number of ADM2 polygons processed per chunk during raster extraction.",
+    "Lower values reduce peak memory use; higher values are faster if RAM",
+    "allows. Default: 2000."
   )
 )
 
 args <- parser$parse_args()
+chunk_size <- args$chunk_size
 
-max_workers <- max(1L, parallelly::availableCores() %/% 2L)
-
-if (args$num_workers > max_workers) {
-  log_warn(paste(
-    "num_workers={args$num_workers} exceeds {max_workers}",
-    "(half of the {parallelly::availableCores()} cores available).",
-    "Lowering to {max_workers} to prevent speed degradation and memory issues."
-  ))
-  args$num_workers <- max_workers
+if (is.na(chunk_size) || chunk_size < 1L) {
+  log_error("chunk_size must be a positive integer")
+  quit(status = 1)
 }
-
-num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 output_dir <- here(int_dir, "02_pop_data_by_adm2")
@@ -64,54 +56,65 @@ pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 # Helper fns -------------------------------------------------------------------
 #' Calculate population totals for a single year
 #'
-#' Loads one interpolated raster, extracts weighted population totals for all
-#' ADM2 polygons, writes the per-year ADM2 CSV, and writes a per-year loss CSV.
-process_year <- function(pop_file, adm2_geojson, output_dir, loss_dir) {
+#' Loads one interpolated raster, extracts exact weighted population totals for
+#' ADM2 polygons in chunks, writes the per-year ADM2 CSV, and writes a per-year
+#' loss CSV.
+process_year <- function(
+  pop_file,
+  adm2_geojson,
+  output_dir,
+  loss_dir,
+  chunk_size
+) {
   options(exactextractr.progress = FALSE)
   terra::terraOptions(progress = 0)
 
   pop_raster <- terra::rast(pop_file)
   year <- get_year_from_path(pop_file)
-  layer_name <- names(pop_raster)[1]
-  countries <- unique(adm2_geojson$shapeGroup)
 
   results_list <- list()
   skipped <- character(0)
 
-  for (ctry in countries) {
-    borders <- adm2_geojson |> dplyr::filter(shapeGroup == ctry)
+  n <- nrow(adm2_geojson)
+  starts <- seq(1, n, by = chunk_size)
+  idx <- lapply(starts, function(s) s:min(s + chunk_size - 1L, n))
 
-    country_result <- tryCatch(
+  for (chunk_id in seq_along(idx)) {
+    i <- idx[[chunk_id]]
+    admin_chunk <- adm2_geojson[i, ]
+
+    chunk_result <- tryCatch(
       {
-        pop <- terra::extract(pop_raster, borders, weights = TRUE) |>
-          dplyr::group_by(ID) |>
-          dplyr::summarise(
-            pop = sum(.data[[layer_name]] * weight, na.rm = TRUE),
-            .groups = "drop"
-          )
+        pop <- exact_extract(
+          x = pop_raster,
+          y = admin_chunk,
+          fun = "sum",
+          progress = FALSE
+        )
 
-        borders_df <- borders |>
-          sf::st_drop_geometry() |>
-          dplyr::mutate(ID = dplyr::row_number())
-
-        pop |>
-          dplyr::left_join(borders_df, by = "ID") |>
-          dplyr::transmute(
-            year = year,
-            shapeID = shapeID,
-            country = shapeGroup,
-            adm2 = shapeName,
-            pop = pop
-          )
+        data.frame(
+          year = year,
+          shapeID = admin_chunk$shapeID,
+          country = admin_chunk$shapeGroup,
+          adm2 = admin_chunk$shapeName,
+          pop = pop
+        )
       },
       error = function(e) {
-        skipped <<- c(skipped, paste0(ctry, ": ", conditionMessage(e)))
+        skipped <<- c(
+          skipped,
+          paste0(
+            "chunk ", chunk_id,
+            " rows ", min(i), "-", max(i),
+            ": ", conditionMessage(e)
+          )
+        )
         NULL
       }
     )
 
-    if (!is.null(country_result)) {
-      results_list[[length(results_list) + 1L]] <- country_result
+    if (!is.null(chunk_result)) {
+      results_list[[length(results_list) + 1L]] <- chunk_result
     }
   }
 
@@ -161,25 +164,17 @@ pending_files <- pop_files[!already_done]
 log_info("{sum(already_done)}/{length(pop_files)} output files already exist")
 log_info("{length(pending_files)} files to generate")
 
-# Set parallel plan from CLI args ----------------------------------------------
-# Switch to plan(sequential) for debugging.
-if (num_workers > 1L) {
-  plan(multisession, workers = num_workers)
-  log_info("using {num_workers} workers (multisession)")
-} else {
-  plan(sequential)
-  log_info("using 1 worker (sequential)")
-}
+# Run sequentially -------------------------------------------------------------
+log_info("using sequential chunked extraction with chunk_size={chunk_size}")
 
-# Run in parallel --------------------------------------------------------------
-results <- future_map(
+results <- lapply(
   pending_files,
   function(pop_file) {
     year <- get_year_from_path(pop_file)
 
     tryCatch(
       {
-        process_year(pop_file, adm2_geojson, output_dir, loss_dir)
+        process_year(pop_file, adm2_geojson, output_dir, loss_dir, chunk_size)
       },
       error = function(e) {
         list(
@@ -191,18 +186,16 @@ results <- future_map(
         )
       }
     )
-  },
-  .options = furrr_options(seed = TRUE),
-  .progress = FALSE
+  }
 )
 
 # Log from main process --------------------------------------------------------
 purrr::walk(results, function(r) {
   if (r$ok) {
     if (length(r$skipped) > 0L) {
-      log_warn(
-        "year {r$year} skipped countries: {paste(r$skipped, collapse = '; ')}"
-      )
+      purrr::walk(r$skipped, function(skipped_chunk) {
+        log_warn("year {r$year} skipped {skipped_chunk}")
+      })
     }
     log_info("year {r$year} complete")
   } else {

@@ -48,6 +48,10 @@ num_workers <- args$num_workers
 output_dir <- here(int_dir, "01_interpolated_pop_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
+current_year <- as.integer(
+  format(Sys.time(), "%Y", tz = log_config[["time_zone"]])
+)
+
 # Helper fns -------------------------------------------------------------------
 # Builds a flat list of all jobs (copies + interpolations) for one file pair.
 # Each job is a named list with enough info to execute independently so that
@@ -121,6 +125,11 @@ all_jobs <- unlist(
 # Consecutive pairs share a boundary file (end of pair N == start of pair N+1),
 # so deduplicate by output path to avoid redundant writes.
 all_jobs <- all_jobs[!duplicated(vapply(all_jobs, `[[`, character(1), "dst"))]
+
+# Don't generate outputs beyond current year.
+all_jobs <- all_jobs[vapply(all_jobs, function(j) {
+  get_year_from_path(j$dst) <= current_year
+}, logical(1))]
 
 # Separate into jobs that still need to be run vs. those already on disk
 already_done <- vapply(all_jobs, function(j) file.exists(j$dst), logical(1))
