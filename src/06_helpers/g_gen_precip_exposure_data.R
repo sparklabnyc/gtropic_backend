@@ -8,13 +8,14 @@ suppressPackageStartupMessages({
   library(readr)
 })
 source(here("src", "utils.R"))
-init_logging("07")
+init_logging("6g")
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
   description = paste(
-    "Aggregate per-date precipitation CSVs (from 06) into annual parquet",
-    "exposure files. Computes two exposure metrics per ADM2 per day:",
+    "Aggregate per-date precipitation CSVs from data/intermediate/06_precip",
+    "into annual exposure parquets under data/final/precip.",
+    "Computes two exposure metrics per ADM2 per day:",
     "total daily precipitation (cm) and peak hourly precipitation (cm),",
     "then joins with the ADM2 and WHO region key."
   )
@@ -67,8 +68,8 @@ if (args$num_workers > max_workers) {
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-precip_csv_dir <- here("data", "processed", "precip")
-output_dir <- here(final_dir, "07_precip_exposure_data")
+precip_csv_dir <- here("data", "intermediate", "06_precip")
+output_dir <- here("data", "final", "precip")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load shared keys -------------------------------------------------------------
@@ -109,8 +110,9 @@ adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
 #' Aggregate per-date precipitation CSVs for a single year into a parquet file.
 #'
 #' Reads all daily CSVs for \code{year} from
-#' \code{precip_csv_dir/<year>/}, computes two exposure metrics per ADM2 per
-#' day, joins with the ADM2 + WHO key, and writes a gzip-compressed parquet.
+#' \code{data/intermediate/06_precip/<year>/}, computes two exposure metrics per
+#' ADM2 per day, joins with the ADM2 + WHO key, and writes a gzip-compressed
+#' parquet to \code{data/final/precip/<year>.parquet}.
 #'
 #' The two exposure metrics are:
 #' \describe{
@@ -123,9 +125,10 @@ adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
 #' @param year Integer. Calendar year to process.
 #'
 #' @return Invisibly returns \code{NULL}. Side-effect: writes
-#'   \code{<output_dir>/<year>.parquet}.
+#'   \code{data/final/precip/<year>.parquet}.
 gen_precip_exposure <- function(year) {
-  year_dir <- here(precip_csv_dir, as.character(year))
+  year_dir <- file.path(precip_csv_dir, as.character(year))
+  output_path <- file.path(output_dir, paste0(year, ".parquet"))
   csv_files <- sort(
     list.files(year_dir, pattern = "\\.csv$", full.names = TRUE)
   )
@@ -139,9 +142,24 @@ gen_precip_exposure <- function(year) {
   hourly_cols <- paste0("hour_", seq(0, 21, by = 3), "_cm")
 
   daily_records <- lapply(csv_files, function(f) {
+    file_name <- basename(f)
     date_str <- sub(
-      "(\\d{4})_(\\d{2})_(\\d{2})\\.csv$", "\\1-\\2-\\3", basename(f)
+      "^precip_(\\d{4})_(\\d{2})_(\\d{2})\\.csv$", "\\1-\\2-\\3", file_name
     )
+
+    if (identical(date_str, file_name)) {
+      stop(
+        "Invalid precipitation CSV filename: ", f,
+        ". Expected precip_YYYY_MM_DD.csv"
+      )
+    }
+
+    record_date <- as.Date(date_str, format = "%Y-%m-%d")
+
+    if (is.na(record_date)) {
+      stop("Invalid precipitation CSV date in filename: ", f)
+    }
+
     df <- read_csv(f, show_col_types = FALSE)
     present_hrs <- intersect(hourly_cols, names(df))
 
@@ -149,7 +167,7 @@ gen_precip_exposure <- function(year) {
       select(shapeID, all_of(present_hrs)) |>
       rename(adm2_id = shapeID) |>
       mutate(
-        date = as.Date(date_str),
+        date = record_date,
         daily_precip_cm = rowSums(pick(all_of(present_hrs)), na.rm = TRUE),
         peak_hourly_cm = do.call(
           pmax, c(as.list(pick(all_of(present_hrs))), list(na.rm = TRUE))
@@ -162,11 +180,18 @@ gen_precip_exposure <- function(year) {
   exposure_df <- bind_rows(daily_records) |>
     left_join(adm2_key, by = "adm2_id")
 
-  arrow::write_parquet(
-    exposure_df,
-    here(output_dir, paste0(year, ".parquet")),
-    compression = "gzip"
-  )
+  tmp_file <- tempfile(pattern = paste0(year, "_"), tmpdir = output_dir)
+  on.exit(unlink(tmp_file), add = TRUE)
+
+  arrow::write_parquet(exposure_df, tmp_file, compression = "gzip")
+
+  if (file.exists(output_path)) {
+    unlink(output_path)
+  }
+
+  if (!file.rename(tmp_file, output_path)) {
+    stop("Failed to replace parquet for ", year)
+  }
 
   invisible(NULL)
 }
@@ -174,13 +199,7 @@ gen_precip_exposure <- function(year) {
 # Build & filter jobs ----------------------------------------------------------
 all_years <- seq(args$start_year, args$end_year)
 
-already_done <- vapply(all_years, function(y) {
-  file.exists(here(output_dir, paste0(y, ".parquet")))
-}, logical(1))
-pending_years <- all_years[!already_done]
-
-log_info("{sum(already_done)} / {length(all_years)} output files already exist")
-log_info("{length(pending_years)} years to process")
+log_info("{length(all_years)} years to regenerate")
 
 # Run in parallel --------------------------------------------------------------
 if (num_workers > 1L) {
@@ -191,7 +210,7 @@ if (num_workers > 1L) {
   log_info("using 1 worker (sequential)")
 }
 
-results <- future_map(pending_years, function(y) {
+results <- future_map(all_years, function(y) {
   tryCatch(
     {
       gen_precip_exposure(y)

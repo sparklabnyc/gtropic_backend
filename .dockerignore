@@ -15,6 +15,10 @@ man
 # --- Local / runtime artifacts ---
 logs
 data
+dataverse_config.json
+dataverse_config_template.json
+.cdsapirc
+.cdsapirc_template
 
 # --- R build / misc ---
 *.Rhistory

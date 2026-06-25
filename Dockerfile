@@ -108,9 +108,8 @@ COPY requirements.txt requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # =============================================================================
-# HARVARD DATAVERSE CONFIG FILE, LOGGING CONFIG FILE
+# LOGGING CONFIG FILE
 # =============================================================================
-COPY dataverse_config.json dataverse_config.json
 COPY logging_config.json logging_config.json
 
 # =============================================================================
@@ -149,7 +148,8 @@ VOLUME ["/project/data", "/project/logs"]
 FROM base AS dev
 # This is the command that runs when someone does `docker run <image>`.
 # Can be overridden with a `docker run --entrypoint bash <image>`.
-ENTRYPOINT ["bash", "run_gtropic_pipeline.sh"]
+COPY docker_entrypoint.sh docker_entrypoint.sh
+ENTRYPOINT ["bash", "docker_entrypoint.sh"]
 
 # =============================================================================
 # Production-ready target:
@@ -168,4 +168,5 @@ FROM base AS prod
 COPY . .
 # This is the command that runs when someone does `docker run <image>`.
 # Can be overridden with a `docker run --entrypoint bash <image>`.
-ENTRYPOINT ["bash", "run_gtropic_pipeline.sh"]
+COPY docker_entrypoint.sh docker_entrypoint.sh
+ENTRYPOINT ["bash", "docker_entrypoint.sh"]
