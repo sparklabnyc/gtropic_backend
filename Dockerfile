@@ -111,6 +111,7 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 # LOGGING CONFIG FILE
 # =============================================================================
 COPY logging_config.json logging_config.json
+COPY assets/symbol_ascii.txt assets/symbol_ascii.txt
 
 # =============================================================================
 # PERSISTENT OUTPUT DIRECTORIES

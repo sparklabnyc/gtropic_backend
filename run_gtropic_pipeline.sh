@@ -7,6 +7,11 @@ R -s -e "renv::snapshot(prompt = FALSE)"
 ###############################################################
 DATA_DIR="./data"
 LOG_DIR="./logs"
+ASCII_ART_FILE="./assets/symbol_ascii.txt"
+INTERACTIVE=0
+if [[ -t 1 ]]; then
+    INTERACTIVE=1
+fi
 
 # Read in logging config
 LOGGING_CONFIG="logging_config.json"
@@ -47,6 +52,12 @@ LOG_FILE="$LOG_DIR/${TIMESTAMP}.txt"
 # Redirect all stdout and stderr from this point forward into the log file,
 # while also echoing to the terminal so progress is visible during a run.
 exec > >(tee -a "$LOG_FILE") 2>&1
+
+if [[ $INTERACTIVE -eq 1 ]]; then
+    cat "$ASCII_ART_FILE"
+else
+    cat "$ASCII_ART_FILE" >> "$LOG_FILE"
+fi
 
 log "Pipeline started at $TIMESTAMP"
 log "Logging to $LOG_FILE"
