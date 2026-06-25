@@ -62,7 +62,13 @@ init_logging <- function(script_id) {
 
   globalCallingHandlers(
     message = function(m) {
-      log_info(trimws(conditionMessage(m)))
+      msg <- trimws(conditionMessage(m))
+
+      if (startsWith(msg, "Cannot preload entire working area")) {
+        invokeRestart("muffleMessage")
+      }
+
+      log_info(msg)
       invokeRestart("muffleMessage")
     },
     warning = function(w) {

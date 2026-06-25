@@ -7,6 +7,11 @@ R -s -e "renv::snapshot(prompt = FALSE)"
 ###############################################################
 DATA_DIR="./data"
 LOG_DIR="./logs"
+ASCII_ART_FILE="./assets/symbol_ascii.txt"
+INTERACTIVE=0
+if [[ -t 1 ]]; then
+    INTERACTIVE=1
+fi
 
 # Read in logging config
 LOGGING_CONFIG="logging_config.json"
@@ -48,6 +53,12 @@ LOG_FILE="$LOG_DIR/${TIMESTAMP}.txt"
 # while also echoing to the terminal so progress is visible during a run.
 exec > >(tee -a "$LOG_FILE") 2>&1
 
+if [[ $INTERACTIVE -eq 1 ]]; then
+    cat "$ASCII_ART_FILE"
+else
+    cat "$ASCII_ART_FILE" >> "$LOG_FILE"
+fi
+
 log "Pipeline started at $TIMESTAMP"
 log "Logging to $LOG_FILE"
 log "Data directory: $DATA_DIR"
@@ -73,7 +84,7 @@ run_step() {
         *)   error_echo "ERROR: Unknown script extension '.$ext' for $script"; exit 1 ;;
     esac
 
-    print_header "Completed script: $script"
+    print_header "Completed script: $script" "-"
 }
 
 ###############################################################
@@ -84,6 +95,7 @@ run_step() {
 
 run_step "src/00_download_raw_data.sh"
 run_step "src/01_interpolate_pop_raster.R"
+run_step "src/02_process_pop_data.R"
 run_step "src/03_calc_pop_centroids.R"
 run_step "src/04_gen_best_track_data.R"
 run_step "src/05_gen_wr_track_data.R"

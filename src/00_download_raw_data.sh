@@ -29,6 +29,21 @@ print_header() {
     printf '%*s\n' $(( 80 - pad - ${#text} )) '' | tr ' ' "$char"
 }
 
+if [[ -z "${PYTHON_BIN:-}" ]]; then
+    if command -v python > /dev/null 2>&1; then
+        PYTHON_BIN=python
+    elif command -v python3 > /dev/null 2>&1; then
+        PYTHON_BIN=python3
+    else
+        PYTHON_BIN=python
+    fi
+fi
+
+# shellcheck disable=SC1091
+source "${REPO_ROOT}/src/00_helpers/ghsl_pop.sh"
+# shellcheck disable=SC1091
+source "${REPO_ROOT}/src/00_helpers/ibtracs.sh"
+
 print_header "Beginning G-TROPIC Raw Data Download" "-"
 
 # Create data dirs if needed & move to raw dir
@@ -44,23 +59,7 @@ LOG="${REPO_ROOT}/data/raw/GHSL_POP/download.log"
 : >> "$LOG"
 log " * GHSL population data files will be saved to: data/raw/GHSL_POP/"
 log " * The curl and unzip output is logged at: data/raw/GHSL_POP/download.log"
-
-for YEAR in $(seq 1980 5 2020); do
-    TIF="GHS_POP_E${YEAR}_GLOBE_R2023A_4326_30ss_V1_0.tif"
-    ZIP="GHS_POP_E${YEAR}_GLOBE_R2023A_4326_30ss_V1_0.zip"
-    URL="https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E${YEAR}_GLOBE_R2023A_4326_30ss/V1-0/${ZIP}"
-
-    if [[ -f "$TIF" ]]; then
-        log " * Skipped ${YEAR} (${TIF} already exists)."
-        continue
-    fi
-
-    log " * Downloading ${YEAR}..."
-    curl -L -O "$URL" >> "$LOG" 2>&1
-    unzip -o "$ZIP" >> "$LOG" 2>&1
-    rm "$ZIP"
-    find . -maxdepth 1 ! -name "*.tif" -type f -delete
-done
+download_ghsl_population_data
 
 print_header "Step 2/5: Downloading geoBoundaries data" "-"
 cd "$REPO_ROOT/data/raw"
@@ -74,11 +73,10 @@ fi
 print_header "Step 3/5: Downloading IBTrACS data" "-"
 cd "$REPO_ROOT/data/raw"
 
-if [[ -f "ibtracs.since1980.list.v04r01.csv" ]]; then
-    log " * Skipping (data/raw/ibtracs.since1980.list.v04r01.csv already exists)."
-else
-    curl -L -O https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.since1980.list.v04r01.csv
-fi
+IBTRACS_LOG="${REPO_ROOT}/data/raw/ibtracs_download.log"
+: >> "$IBTRACS_LOG"
+log " * IBTrACS curl output is logged at: data/raw/ibtracs_download.log"
+update_ibtracs_data
 
 print_header "Step 4/5: Downloading WHO regions data" "-"
 cd "$REPO_ROOT/data/raw"

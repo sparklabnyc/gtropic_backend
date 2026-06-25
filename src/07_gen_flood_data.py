@@ -376,10 +376,10 @@ def main() -> None:
     parser.add_argument(
         "--num-workers",
         type=int,
-        default=max_workers,
+        default=1,
         metavar="N",
         help=(
-            "Number of parallel year-level workers. 1 runs sequentially. "
+            "Number of parallel year-level workers. 1 runs sequentially (default). "
             "Capped at floor(cpu_count() / 2) (default) to prevent memory exhaustion."
         ),
     )

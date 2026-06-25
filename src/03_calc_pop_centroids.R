@@ -141,9 +141,9 @@ process_year <- function(
   results_list <- lapply(idx, function(i) {
     admin_chunk <- adm2_geojson[i, ]
 
-    sum_pop <- exact_extract(pop_raster, admin_chunk, "sum")
-    sum_wx <- exact_extract(wx, admin_chunk, "sum")
-    sum_wy <- exact_extract(wy, admin_chunk, "sum")
+    sum_pop <- exact_extract(pop_raster, admin_chunk, "sum", progress = FALSE)
+    sum_wx <- exact_extract(wx, admin_chunk, "sum", progress = FALSE)
+    sum_wy <- exact_extract(wy, admin_chunk, "sum", progress = FALSE)
 
     data.frame(
       shapeID = admin_chunk$shapeID,
