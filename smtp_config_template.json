@@ -1,0 +1,9 @@
+{
+  "_comment": "This file is tracked in git as a placeholder template but is listed in .gitignore so local changes (e.g. real SMTP credentials) are never accidentally committed. It is also placed in the .dockerignore file to avoid being naively copied into a Docker image. To update the file's structure (e.g. add a new field), edit with placeholder values then force-add, commit, and push: git add --force smtp_config.json && git commit -m 'Update smtp_config.json template' && git push",
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "smtp_username": "PLACE_SMTP_USERNAME_HERE",
+  "smtp_password": "PLACE_SMTP_APP_PASSWORD_HERE",
+  "from_address": "gtropic-pipeline@example.org",
+  "recipients": ["maintainer1@example.org", "maintainer2@example.org"]
+}

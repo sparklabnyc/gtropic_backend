@@ -9,3 +9,4 @@ logs/
 __pycache__/
 dataverse_config.json
 .cdsapirc
+smtp_config.json

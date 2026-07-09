@@ -19,6 +19,8 @@ dataverse_config.json
 dataverse_config_template.json
 .cdsapirc
 .cdsapirc_template
+smtp_config.json
+smtp_config_template.json
 
 # --- R build / misc ---
 *.Rhistory

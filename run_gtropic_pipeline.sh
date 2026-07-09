@@ -64,6 +64,37 @@ log "Logging to $LOG_FILE"
 log "Data directory: $DATA_DIR"
 
 ###############################################################
+# EMAIL NOTIFICATIONS
+###############################################################
+
+CURRENT_STEP=""
+
+# notify <success|failure>
+#
+# Emails maintainers with the run's outcome. Never allowed to fail the
+# pipeline itself: a broken notification shouldn't mask the real exit code.
+notify() {
+    local status="$1"
+    local args=(--status "$status" --log-file "$LOG_FILE")
+    if [ "$status" = "failure" ] && [ -n "$CURRENT_STEP" ]; then
+        args+=(--error-step "$CURRENT_STEP")
+    fi
+    python src/10_notify.py "${args[@]}" || error_echo "WARNING: failed to send notification email"
+}
+
+on_exit() {
+    local exit_code=$?
+    if [ "$exit_code" -eq 0 ]; then
+        notify success
+    else
+        error_echo "Pipeline failed during: ${CURRENT_STEP:-unknown step} (exit code $exit_code)"
+        notify failure
+    fi
+    exit "$exit_code"
+}
+trap on_exit EXIT
+
+###############################################################
 # STEP RUNNER
 ###############################################################
 
@@ -74,6 +105,7 @@ log "Data directory: $DATA_DIR"
 run_step() {
     local script="$1"
     local ext="${script##*.}"
+    CURRENT_STEP="$script"
 
     print_header "Running script: $script"
 
