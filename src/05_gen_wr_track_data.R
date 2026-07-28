@@ -1,10 +1,8 @@
-# 07_gen_wr_track_data.R
+# 05_gen_wr_track_data.R
 # =============================================================================
 # Generate wind-radii-based wind exposure data, globally, from IBTrACS.
 #
-# Global generalization of 07-process_wr_tracks.R (HURDAT2 + US counties),
-# mirroring 04_gen_best_track_data.R's structure (argparse / furrr / per-year
-# parquet). PURE R -- no C, no .so, no compilation.
+# Global generalization of 07-process_wr_tracks.R in hurricaneexposuredata (HURDAT2 + US counties)
 #
 # The original find_storm_wind.c is NOT an interpolation; per the
 # hurricaneexposuredata docs it is a banded step function:
@@ -12,10 +10,9 @@
 #     point falls inside (in its geographic quadrant);
 #   * duration = minutes with sustained wind >= 34 kt
 #     (time inside the r34 ring).
-# That reproduces here in a few vectorized lines, so the C dependency is gone.
 #
 # Algorithm, per storm, per 15-min step, per candidate ADM2 centroid:
-#   1. great-circle distance (haversine) + initial bearing -> quadrant
+#   1. great-circle distance + initial bearing -> quadrant
 #      (NE [0,90), SE [90,180), SW [180,270), NW [270,360));
 #   2. pick that quadrant's r34/r50/r64 (nautical miles);
 #   3. band = 64 if d<=r64 else 50 if d<=r50 else 34 if d<=r34 else 0;
@@ -111,11 +108,6 @@ wr_cols <- c(
 )
 wr_cols_tidy <- tolower(wr_cols) # usa_r34_ne ...
 
-# Natural cubic spline (replaces stormwindmodel::interpolate_spline; base R) ---
-natural_spline <- function(x, y, xout) {
-  stats::splinefun(x = x, y = y, method = "natural")(xout)
-}
-
 # Load IBTrACS (with wind radii) ----------------------------------------------
 log_info("Reading IBTrACS data (with wind radii)...")
 ibtracs_path <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv")
@@ -132,13 +124,16 @@ ibtracs_df <- read_csv(
   skip = 2,
   col_names = ibtracs_col_names,
   col_types = do.call(cols, c(
-    list(USA_LAT = col_double(), USA_LON = col_double()),
+    list(USA_LAT = col_double(), USA_LON = col_double(), USA_WIND = col_double()),
     wr_coltypes
   ))
 ) |>
+group_by(SID) |>
+mutate(start_year = year(min(ISO_TIME))) |>
+ungroup() |>
   mutate(
-    storm_id = paste0(
-      tools::toTitleCase(tolower(NAME)), "-", substr(ISO_TIME, 1, 4)
+     storm_id = paste0(
+      tools::toTitleCase(tolower(NAME)), "-", SEASON
     ),
     date = format(ISO_TIME, "%Y%m%d%H%M")
   ) |>
@@ -146,14 +141,15 @@ ibtracs_df <- read_csv(
     latitude = USA_LAT,
     longitude = USA_LON,
     unique_identifier = SID,
-    usa_atcf_id = USA_ATCF_ID
+    usa_atcf_id = USA_ATCF_ID,
+    wind = USA_WIND
   ) |>
   rename_with(tolower, all_of(wr_cols)) |>
   select(
-    unique_identifier, storm_id, usa_atcf_id, date,
-    latitude, longitude, all_of(wr_cols_tidy)
+    unique_identifier, storm_id, usa_atcf_id, start_year, date,
+    latitude, longitude, wind, all_of(wr_cols_tidy)
   ) |>
-  drop_na(latitude, longitude) # position essential; radii may be NA
+  drop_na(latitude, longitude, wind, usa_atcf_id) # position essential; radii may be NA
 
 # Region / ADM2 key (identical to script 04) ----------------------------------
 who_key <- here(raw_dir, "who-regions.csv") |>
@@ -226,7 +222,7 @@ gen_wr_track_data <- function(centroid_file) {
 
   log_info("  * Filtering storms (>= 2 obs, >=1 wind radius for {year})...")
   storms_year <- ibtracs_df |>
-    filter(as.numeric(substr(date, 1, 4)) == year) |>
+    filter(start_year == year) |>
     group_by(unique_identifier) |>
     filter(n() >= 2) |>
     ungroup()
@@ -269,8 +265,6 @@ gen_wr_track_data <- function(centroid_file) {
   log_info("  * Interpolating tracks and wind radii to 15min intervals...")
   tracks_interp <- storms_year |>
     mutate(date_time = ymd_hm(date)) |>
-    distinct(unique_identifier, date_time, .keep_all = TRUE) |>
-    arrange(unique_identifier, date_time) |>
     group_by(unique_identifier) |>
     mutate(
       start_time = first(date_time),
@@ -288,11 +282,11 @@ gen_wr_track_data <- function(centroid_file) {
         by = 0.25
       )),
       # lat/lon: natural cubic splines
-      interp_lat = purrr::map2(data, interp_time, ~ natural_spline(
-        x = .x$track_time_simple, y = .x$latitude, xout = .y
-      )),
-      interp_lon = purrr::map2(data, interp_time, ~ natural_spline(
-        x = .x$track_time_simple, y = .x$longitude, xout = .y
+      interp_lat = purrr::map2(data, interp_time, ~ stormwindmodel::interpolate_spline(
+        x = .x$track_time_simple, y = .x$latitude, new_x = .y
+        )),
+      interp_lon = purrr::map2(data, interp_time, ~ stormwindmodel::interpolate_spline(
+        x = .x$track_time_simple, y = .x$longitude, new_x = .y
       )),
       # radii: linear; all-NA quadrant -> 0; ends clamped (rule = 2)
       interp_radii = purrr::map2(data, interp_time, function(d, nt) {
@@ -352,6 +346,11 @@ gen_wr_track_data <- function(centroid_file) {
     }
 
     m <- nrow(cand)
+    dmat_km <- sp::spDists(
+      as.matrix(cand[, c("glon", "glat")]),
+      cbind(slon, slat),
+      longlat = TRUE
+      )
     glat_r <- cand$glat * deg2rad
     glon_r <- cand$glon * deg2rad
     sin_glat <- sin(glat_r)
@@ -382,9 +381,7 @@ gen_wr_track_data <- function(centroid_file) {
       dlat <- glat_r - slat_t
       dlon <- glon_r - slon_t
 
-      # haversine distance (km)
-      a <- sin(dlat / 2)^2 + cos(slat_t) * cos_glat * sin(dlon / 2)^2
-      d_km <- 2 * r_earth_km * asin(pmin(1, sqrt(a)))
+      d_km <- dmat_km[, t]
       d_nmi <- d_km / km_per_nmile
 
       # initial bearing storm -> centroid, degrees [0, 360)
