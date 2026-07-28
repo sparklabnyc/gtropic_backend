@@ -12,7 +12,7 @@ from utils import ROOT_DIR, init_logging  # noqa: E402
 # Constants --------------------------------------------------------------------
 _VARIABLE = "total_precipitation"
 _DNAME = "p"
-_TIME_SLOTS = ["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]
+_TIME_SLOTS = [f"{h:02d}:00" for h in range(24)]
 
 _DATA_DIR = ROOT_DIR / "data" / "raw" / "era5_precip"
 _TRACKER_FILE = _DATA_DIR / "latest_downloaded.txt"

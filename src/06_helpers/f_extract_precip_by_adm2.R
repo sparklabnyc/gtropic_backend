@@ -125,8 +125,7 @@ load_precip_raster <- function(current_date) {
 #' \code{data/intermediate/06_precip/<year>/precip_<YYYY_MM_DD>.csv}.
 #' Each row is one ADM2 polygon;
 #' columns are \code{shapeID} plus \code{hour_<H>_cm} (area-weighted mean,
-#' metres → cm) and \code{hour_<H>_vol_m3} (area-weighted sum) for each of
-#' the 8 three-hourly ERA5-Land time steps (H = 0, 3, …, 21).
+#' metres → cm) for each of the 24 hourly ERA5-Land time steps (H = 0, 1, …, 23).
 #'
 #' @param current_date Date. The date to process.
 #' @param adm2_sf      An \code{sf} data frame of ADM2 polygons. Must contain
@@ -147,18 +146,17 @@ extract_precip_for_date <- function(current_date, adm2_sf) {
     x        = r_stack,
     y        = adm2_sf,
     weights  = "area",
-    fun      = c("weighted_mean", "weighted_sum"),
+    fun      = "weighted_mean",
     progress = FALSE
   )
 
-  hrs <- seq(0, 21, by = 3)
+  hrs <- seq(0, 23, by = 1)
   result <- data.frame(shapeID = adm2_sf$shapeID)
 
   for (i in seq_along(hrs)) {
     hr <- hrs[i]
     date_str <- format(current_date, "%Y-%m-%d")
     mean_col <- paste0("weighted_mean.era5_p_daily_", date_str, "_", i)
-    sum_col <- paste0("weighted_sum.era5_p_daily_", date_str, "_", i)
 
     if (!(mean_col %in% names(extracted))) {
       log_warn(
@@ -168,7 +166,6 @@ extract_precip_for_date <- function(current_date, adm2_sf) {
     }
 
     result[[paste0("hour_", hr, "_cm")]] <- extracted[[mean_col]] * 100
-    result[[paste0("hour_", hr, "_vol_m3")]] <- extracted[[sum_col]]
   }
 
   out_path <- precip_csv_path(current_date)

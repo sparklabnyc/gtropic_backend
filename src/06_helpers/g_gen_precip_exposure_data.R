@@ -139,7 +139,7 @@ gen_precip_exposure <- function(year) {
   }
 
   log_info("  * Reading {length(csv_files)} daily CSVs for {year}...")
-  hourly_cols <- paste0("hour_", seq(0, 21, by = 3), "_cm")
+  hourly_cols <- paste0("hour_", seq(0, 23, by = 1), "_cm")
 
   daily_records <- lapply(csv_files, function(f) {
     file_name <- basename(f)
