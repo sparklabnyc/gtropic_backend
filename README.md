@@ -278,26 +278,26 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 - [x] 6/24: [LGC] Population data by adm2 integrated into backend
 - [x] 6/24: [LGC] File diff scripting finished
 - [x] 6/25: [G-TROPIC MTG]
-- [ ] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
-- [ ] 6/29: [ALL] Variable names standardized (provenance clear)
+- [x] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
+- [x] 6/29: [ALL] Variable names standardized (provenance clear)
 - [ ] 6/29: [LGC] Draft of `get_data()` finished for frontend (dates, geography (continent, WHO region, etc), list columns to handle windows)
 - [ ] 6/29: [LGC] Draft of `plot_data()` started for frontend
 - [ ] 6/29: [LGC] Frontend package vignettes outlined (`get_data()`, `plot_data()`, versioning)
-- [ ] 6/29: [MA] Spring 2026 P30 presentation
+- [x] 6/29: [MA] Spring 2026 P30 presentation
 - [ ] 7/01: [LGC] Harvard Dataverse has data uploaded privately
-- [ ] 7/01: [MA] Raw data source URLs compiled for licensing research
+- [x] 7/01: [MA] Raw data source URLs compiled for licensing research
 - [ ] 7/01: [LJ, MA] Sanity checks for unrealistic values for exposures outlined (to be implemented as unit tests that email maintainers flagging unusual values, edge-case testing, etc.)
-- [ ] 7/02: [G-TROPIC MTG]
-- [ ] 7/08: [MA, LGC] Backend email functionality implemented
+- [x] 7/02: [G-TROPIC MTG]
+- [x] 7/08: [MA, LGC] Backend email functionality implemented
 - [ ] 7/08: [MA, LGC] LGC given remote ssh access to SPARKY
-- [ ] 7/08: [SPARK lab member] Licensing checks for raw data sources completed
+- [x] 7/08: [SPARK lab member] Licensing checks for raw data sources completed
 - [ ] 7/08: [SPARK lab member] Second SPARKY lab computer test of backend complete
-- [ ] 7/09: [G-TROPIC MTG]
+- [x] 7/09: [G-TROPIC MTG]
 - [ ] 7/15: [MA, LGC] Cron scheduler implemented for backend to run on SPARKY computer 3x/wk
 - [ ] 7/15: [MA, LJ, LGC] Draft of `plot_data()` finished for frontend
 - [ ] 7/15: [LGC] Harvard Dataverse repo goes public
-- [ ] 7/16: [G-TROPIC MTG]
-- [ ] 7/23: [G-TROPIC MTG] (LGC away)
+- [x] 7/16: [G-TROPIC MTG]
+- [x] 7/23: [G-TROPIC MTG] (LGC away)
 - [ ] 7/30: [G-TROPIC MTG]
 - [ ] 8/05: [LGC] Frontend package vignette drafts completed
 - [ ] 8/05: [LGC] Frontend package documentation website completed

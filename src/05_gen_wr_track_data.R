@@ -2,7 +2,8 @@
 # =============================================================================
 # Generate wind-radii-based wind exposure data, globally, from IBTrACS.
 #
-# Global generalization of 07-process_wr_tracks.R in hurricaneexposuredata (HURDAT2 + US counties)
+# Global generalization of 07-process_wr_tracks.R in hurricaneexposuredata
+# (HURDAT2 + US counties)
 #
 # The original find_storm_wind.c is NOT an interpolation; per the
 # hurricaneexposuredata docs it is a banded step function:
@@ -124,15 +125,17 @@ ibtracs_df <- read_csv(
   skip = 2,
   col_names = ibtracs_col_names,
   col_types = do.call(cols, c(
-    list(USA_LAT = col_double(), USA_LON = col_double(), USA_WIND = col_double()),
+    list(
+      USA_LAT = col_double(), USA_LON = col_double(), USA_WIND = col_double()
+    ),
     wr_coltypes
   ))
 ) |>
-group_by(SID) |>
-mutate(start_year = year(min(ISO_TIME))) |>
-ungroup() |>
+  group_by(SID) |>
+  mutate(start_year = year(min(ISO_TIME))) |>
+  ungroup() |>
   mutate(
-     storm_id = paste0(
+    storm_id = paste0(
       tools::toTitleCase(tolower(NAME)), "-", SEASON
     ),
     date = format(ISO_TIME, "%Y%m%d%H%M")
@@ -149,7 +152,9 @@ ungroup() |>
     unique_identifier, storm_id, usa_atcf_id, start_year, date,
     latitude, longitude, wind, all_of(wr_cols_tidy)
   ) |>
-  drop_na(latitude, longitude, wind, usa_atcf_id) # position essential; radii may be NA
+  drop_na(
+    latitude, longitude, wind, usa_atcf_id
+  ) # position essential; radii may be NA
 
 # Region / ADM2 key (identical to script 04) ----------------------------------
 who_key <- here(raw_dir, "who-regions.csv") |>
@@ -282,12 +287,16 @@ gen_wr_track_data <- function(centroid_file) {
         by = 0.25
       )),
       # lat/lon: natural cubic splines
-      interp_lat = purrr::map2(data, interp_time, ~ stormwindmodel::interpolate_spline(
-        x = .x$track_time_simple, y = .x$latitude, new_x = .y
-        )),
-      interp_lon = purrr::map2(data, interp_time, ~ stormwindmodel::interpolate_spline(
-        x = .x$track_time_simple, y = .x$longitude, new_x = .y
-      )),
+      interp_lat = purrr::map2(
+        data, interp_time, ~ stormwindmodel::interpolate_spline(
+          x = .x$track_time_simple, y = .x$latitude, new_x = .y
+        )
+      ),
+      interp_lon = purrr::map2(
+        data, interp_time, ~ stormwindmodel::interpolate_spline(
+          x = .x$track_time_simple, y = .x$longitude, new_x = .y
+        )
+      ),
       # radii: linear; all-NA quadrant -> 0; ends clamped (rule = 2)
       interp_radii = purrr::map2(data, interp_time, function(d, nt) {
         tibble::as_tibble(stats::setNames(
@@ -350,7 +359,7 @@ gen_wr_track_data <- function(centroid_file) {
       as.matrix(cand[, c("glon", "glat")]),
       cbind(slon, slat),
       longlat = TRUE
-      )
+    )
     glat_r <- cand$glat * deg2rad
     glon_r <- cand$glon * deg2rad
     sin_glat <- sin(glat_r)
