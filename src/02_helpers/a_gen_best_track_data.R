@@ -12,7 +12,7 @@ suppressPackageStartupMessages({
   library(stormwindmodel)
 })
 source(here("src", "utils.R"))
-init_logging("04")
+init_logging("2a")
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -60,7 +60,7 @@ max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(final_dir, "04_wind_exposure_data")
+output_dir <- here(int_dir, "02_wind_data", "a_best_track_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load data and set file paths -------------------------------------------------
@@ -97,46 +97,11 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
   ) |>
   na.omit()
 
-centroid_dir <- here(int_dir, "03_pop_centroids")
+centroid_dir <- here(int_dir, "01_pop_data", "c_pop_centroids")
 centroid_files <- sort(list.files(
   centroid_dir,
-  pattern = "\\.csv$", full.names = TRUE
+  pattern = "\\.parquet$", full.names = TRUE
 ))
-
-who_key <- here(raw_dir, "who-regions.csv") |>
-  read_csv(show_col_types = FALSE) |>
-  rename(who_region = `World regions according to WHO`) |>
-  mutate(who_region = stringr::str_remove(who_region, " \\(WHO\\)"))
-
-adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
-  sf::read_sf() |>
-  rename(Code = shapeGroup, adm2_id = shapeID) |>
-  sf::st_drop_geometry() |>
-  select(adm2_id, Code, shapeName) |>
-  distinct() |>
-  left_join(who_key, by = c("Code")) |>
-  select(-Year) |>
-  mutate(
-    who_region = case_when(
-      Code == "TWN" ~ "Western Pacific",
-      Code == "VCT" ~ "Americas",
-      Code == "GRL" | Code == "XKX" | Code == "LIE" ~ "Europe",
-      Entity == "Gaza Strip" | Entity == "West Bank" ~ "Eastern Mediterranean",
-      TRUE ~ who_region
-    ),
-    Entity = case_when(
-      Code == "TWN" ~ "Taiwan",
-      Code == "VCT" ~ "Saint Vincent and the Grenadines",
-      Code == "GRL" ~ "Greenland",
-      Code == "XKX" ~ "Republic of Kosovo",
-      Code == "LIE" ~ "Liechtenstein",
-      Code == "VAT" ~ "Vatican City State",
-      TRUE ~ Entity
-    )
-  )
-
-# NAs in adm2_key
-adm2_key_nas <- adm2_key[!complete.cases(adm2_key), ]
 
 # Helper fns -------------------------------------------------------------------
 gen_track_data <- function(centroid_file) {
@@ -144,8 +109,12 @@ gen_track_data <- function(centroid_file) {
 
   log_info("Generating track data for {year}...")
 
-  adm2_points <- read_csv(centroid_file, show_col_types = FALSE) |>
-    rename(gridid = shapeID, glat = weighted_y, glon = weighted_x) |>
+  adm2_points <- arrow::read_parquet(centroid_file) |>
+    rename(
+      gridid = ADM2_ID,
+      glat = POP_CENTROID_LAT,
+      glon = POP_CENTROID_LON
+    ) |>
     select(gridid, glat, glon)
 
   log_info("  * Filtering storms (>= 2 obs, >=1 wind radius for {year})...")
@@ -314,12 +283,26 @@ gen_track_data <- function(centroid_file) {
     left_join(
       closest_dist |> select(-storm_id, -usa_atcf_id),
       by = c("adm2_id", "sid" = "unique_identifier")
-    ) |>
-    left_join(adm2_key, by = c("adm2_id"))
+    )
+
+  output_df <- storm_winds_dat |>
+    transmute(
+      ADM2_ID = adm2_id,
+      STORM_ID = sid,
+      DATETIME_STORM_CLOSEST = closest_date,
+      DATETIME_MAX_WIND = date_time_max_wind,
+      STORM_DIST_KM = storm_dist,
+      VMAX_SUST_MS = vmax_sust,
+      SUST_DUR_MINUTES = sust_dur,
+      VMAX_GUST_MS = vmax_gust,
+      GUST_DUR_MINUTES = gust_dur,
+      STORM_NAME = storm_id,
+      USA_ATCF_ID = usa_atcf_id
+    )
 
   log_info("  * Writing {year}.parquet...")
   arrow::write_parquet(
-    storm_winds_dat,
+    output_df,
     here(output_dir, paste0(year, ".parquet")),
     compression = "gzip"
   )

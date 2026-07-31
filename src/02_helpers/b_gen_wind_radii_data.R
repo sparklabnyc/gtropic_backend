@@ -1,4 +1,4 @@
-# 05_gen_wr_track_data.R
+# b_gen_wind_radii_data.R
 # =============================================================================
 # Generate wind-radii-based wind exposure data, globally, from IBTrACS.
 #
@@ -37,7 +37,6 @@ suppressPackageStartupMessages({
   library(furrr)
   library(here)
   library(stats)
-  library(sf)
   library(future)
   library(lubridate)
   library(purrr)
@@ -46,7 +45,7 @@ suppressPackageStartupMessages({
   library(tidyr)
 })
 source(here("src", "utils.R"))
-init_logging("05")
+init_logging("2b")
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -92,7 +91,7 @@ max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(final_dir, "05_wr_wind_exposure_data")
+output_dir <- here(int_dir, "02_wind_data", "b_wind_radii_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Constants --------------------------------------------------------------------
@@ -156,55 +155,22 @@ ibtracs_df <- read_csv(
     latitude, longitude, wind, usa_atcf_id
   ) # position essential; radii may be NA
 
-# Region / ADM2 key (identical to script 04) ----------------------------------
-who_key <- here(raw_dir, "who-regions.csv") |>
-  read_csv(show_col_types = FALSE) |>
-  rename(who_region = `World regions according to WHO`) |>
-  mutate(who_region = stringr::str_remove(who_region, " \\(WHO\\)"))
-
-adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
-  sf::read_sf() |>
-  rename(Code = shapeGroup, adm2_id = shapeID) |>
-  sf::st_drop_geometry() |>
-  select(adm2_id, Code, shapeName) |>
-  distinct() |>
-  left_join(who_key, by = c("Code")) |>
-  select(-Year) |>
-  mutate(
-    who_region = case_when(
-      Code == "TWN" ~ "Western Pacific",
-      Code == "VCT" ~ "Americas",
-      Code == "GRL" | Code == "XKX" | Code == "LIE" ~ "Europe",
-      Entity == "Gaza Strip" | Entity == "West Bank" ~ "Eastern Mediterranean",
-      TRUE ~ who_region
-    ),
-    Entity = case_when(
-      Code == "TWN" ~ "Taiwan",
-      Code == "VCT" ~ "Saint Vincent and the Grenadines",
-      Code == "GRL" ~ "Greenland",
-      Code == "XKX" ~ "Republic of Kosovo",
-      Code == "LIE" ~ "Liechtenstein",
-      Code == "VAT" ~ "Vatican City State",
-      TRUE ~ Entity
-    )
-  )
-
-centroid_dir <- here(int_dir, "03_pop_centroids")
+# Population centroids ---------------------------------------------------------
+centroid_dir <- here(int_dir, "01_pop_data", "c_pop_centroids")
 centroid_files <- sort(list.files(
   centroid_dir,
-  pattern = "\\.csv$", full.names = TRUE
+  pattern = "\\.parquet$", full.names = TRUE
 ))
 
 # Empty-output helper (stable schema for years with no exposure) ---------------
 empty_output <- function() {
   tibble(
-    adm2_id = character(), shapeName = character(), Code = character(),
-    Entity = character(), who_region = character(),
-    storm_id = character(), usa_atcf_id = character(),
-    unique_identifier = character(),
-    closest_date = as.POSIXct(character()),
-    storm_dist = double(), vmax_sust = double(),
-    vmax_gust = double(), sust_dur = double()
+    ADM2_ID = character(), STORM_ID = character(),
+    DATETIME_STORM_CLOSEST = as.POSIXct(character()),
+    STORM_DIST_KM = double(),
+    WIND_RADII_VMAX_SUST_MS = double(),
+    WIND_RADII_SUST_DUR_MINUTES = double(),
+    STORM_NAME = character(), USA_ATCF_ID = character()
   )
 }
 
@@ -213,8 +179,12 @@ gen_wr_track_data <- function(centroid_file) {
   year <- get_year_from_path(centroid_file)
   log_info("Generating wind-radii track data for {year}...")
 
-  adm2_points <- read_csv(centroid_file, show_col_types = FALSE) |>
-    rename(gridid = shapeID, glat = weighted_y, glon = weighted_x) |>
+  adm2_points <- arrow::read_parquet(centroid_file) |>
+    rename(
+      gridid = ADM2_ID,
+      glat = POP_CENTROID_LAT,
+      glon = POP_CENTROID_LON
+    ) |>
     select(gridid, glat, glon)
 
   write_empty <- function() {
@@ -430,19 +400,17 @@ gen_wr_track_data <- function(centroid_file) {
     }
 
     data.frame(
-      adm2_id = cand$gridid[keep],
-      vmax_sust = peak[keep] * 0.5144, # kt to m/s
-      vmax_gust = peak[keep] * 0.5144 * 1.49, # + gust factor
-      sust_dur = dur_steps[keep] * step_min, # minutes >= 34 kt
-      storm_dist = min_d[keep], # km, closest approach
-      closest_date = st$date[min_t[keep]],
-      storm_id = this_storm,
-      usa_atcf_id = this_id,
-      unique_identifier = sid,
+      ADM2_ID = cand$gridid[keep],
+      WIND_RADII_VMAX_SUST_MS = peak[keep] * 0.5144, # kt to m/s
+      WIND_RADII_SUST_DUR_MINUTES = dur_steps[keep] * step_min, # mins >= 34 kt
+      STORM_DIST_KM = min_d[keep], # km, closest approach
+      DATETIME_STORM_CLOSEST = st$date[min_t[keep]],
+      STORM_NAME = this_storm,
+      USA_ATCF_ID = this_id,
+      STORM_ID = sid,
       stringsAsFactors = FALSE
     )
   }
-
   log_info("  * Computing wind-radii bands per storm...")
   if (num_workers > 1L) {
     plan(multisession, workers = num_workers)
@@ -462,6 +430,7 @@ gen_wr_track_data <- function(centroid_file) {
       .progress = FALSE
     )
   if (all(sapply(winds_parallel, is.null))) {
+    plan(sequential)
     log_info("  * No exposed ADM2 x storm rows for {year}.")
     return(write_empty())
   }
@@ -474,11 +443,10 @@ gen_wr_track_data <- function(centroid_file) {
   }
 
   winds_year <- winds_year |>
-    left_join(adm2_key, by = "adm2_id") |>
     select(
-      adm2_id, shapeName, Code, Entity, who_region,
-      storm_id, usa_atcf_id, unique_identifier,
-      closest_date, storm_dist, vmax_sust, vmax_gust, sust_dur
+      ADM2_ID, STORM_ID, DATETIME_STORM_CLOSEST, STORM_DIST_KM,
+      WIND_RADII_VMAX_SUST_MS, WIND_RADII_SUST_DUR_MINUTES, STORM_NAME,
+      USA_ATCF_ID
     )
 
   log_info("  * Writing {year}.parquet ({nrow(winds_year)} rows)...")

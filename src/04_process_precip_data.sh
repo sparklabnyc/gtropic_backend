@@ -12,22 +12,34 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-SCRIPT_DOWNLOAD_MISSING="${SCRIPT_DIR}/06_helpers/b_download_missing_precip.sh"
-SCRIPT_GEN_PARQUET="${SCRIPT_DIR}/06_helpers/c_gen_precip_parquet.sh"
-SCRIPT_CHECK_YEARS="${SCRIPT_DIR}/06_helpers/a_check_missing_precip_years.sh"
+if [[ -z "${PYTHON_BIN:-}" ]]; then
+  if command -v python > /dev/null 2>&1; then
+    PYTHON_BIN=python
+  elif command -v python3 > /dev/null 2>&1; then
+    PYTHON_BIN=python3
+  else
+    PYTHON_BIN=python
+  fi
+fi
+
+SCRIPT_DOWNLOAD_MISSING="${SCRIPT_DIR}/04_helpers/b_download_missing_precip.sh"
+SCRIPT_GEN_PARQUET="${SCRIPT_DIR}/04_helpers/c_gen_precip_parquet.sh"
+SCRIPT_CHECK_YEARS="${SCRIPT_DIR}/04_helpers/a_check_missing_precip_years.sh"
+SCRIPT_FINALIZE_PRECIP="${SCRIPT_DIR}/04_helpers/h_finalize_precip_data.py"
 
 SHAPEFILE="${REPO_ROOT}/data/raw/geoBoundariesCGAZ_ADM2.geojson"
 RAW_PRECIP_DIR="${REPO_ROOT}/data/raw/era5_precip"
-INTERMEDIATE_PRECIP_DIR="${REPO_ROOT}/data/intermediate/06_precip"
-FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+INTERMEDIATE_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/f_extract_precip_by_adm2"
+HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/g_hourly_precip_data_per_year"
+FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/04_precip"
 TRACKER_FILE="${RAW_PRECIP_DIR}/latest_downloaded.txt"
 
 log() {
-  echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [06] $*"
+  echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [04] $*"
 }
 
 error_log() {
-  echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [06] $*" >&2
+  echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [04] $*" >&2
 }
 
 print_header() {
@@ -35,7 +47,7 @@ print_header() {
   local char="${2:--}"
   local pad=$(( (80 - ${#text}) / 2 ))
 
-  printf "%s $INFO_LEVEL_EMOJI [06]" "$(date +"$TIME_FORMAT")"
+  printf "%s $INFO_LEVEL_EMOJI [04]" "$(date +"$TIME_FORMAT")"
   printf '%*s' "$pad" '' | tr ' ' "$char"
   printf '%s' "$text"
   printf '%*s\n' $(( 80 - pad - ${#text} )) '' | tr ' ' "$char"
@@ -126,13 +138,13 @@ validate_prerequisites() {
   print_header "PRE-FLIGHT VALIDATION" "-"
   local errors=0
 
-  for script in "$SCRIPT_DOWNLOAD_MISSING" "$SCRIPT_GEN_PARQUET" "$SCRIPT_CHECK_YEARS"; do
+  for script in "$SCRIPT_DOWNLOAD_MISSING" "$SCRIPT_GEN_PARQUET" "$SCRIPT_CHECK_YEARS" "$SCRIPT_FINALIZE_PRECIP"; do
     [ -f "$script" ] || { error_log "ERROR: $script not found"; ((errors++)); }
   done
 
   [ -f "$SHAPEFILE" ] || { error_log "ERROR: Shapefile not found"; ((errors++)); }
 
-  for dir in "$RAW_PRECIP_DIR" "$INTERMEDIATE_PRECIP_DIR" "$FINAL_PRECIP_DIR"; do
+  for dir in "$RAW_PRECIP_DIR" "$INTERMEDIATE_PRECIP_DIR" "$HOURLY_PRECIP_DIR" "$FINAL_PRECIP_DIR"; do
     [ -d "$dir" ] || mkdir -p "$dir"
     [ -w "$dir" ] || { error_log "ERROR: $dir not writable"; ((errors++)); }
   done
@@ -183,9 +195,9 @@ TRACKER_BEFORE=$(read_tracker_date) || exit 1
 print_header "PHASE 1: CHECK MISSING YEARS" "-"
 
 if bash "$SCRIPT_CHECK_YEARS"; then
-  log "Annual precipitation parquets are up to date"
+  log "Final precipitation exposure parquets are up to date"
 else
-  log "Missing annual precipitation parquets detected; continuing update flow"
+  log "Missing final precipitation exposure parquets detected; continuing update flow"
 fi
 
 if [ $SKIP_FETCH -eq 0 ]; then
@@ -204,11 +216,11 @@ fi
 TRACKER_AFTER=$(read_tracker_date) || exit 1
 
 if [ $SKIP_PARQUET -eq 0 ]; then
-  print_header "PHASE 3: GENERATE PARQUET" "-"
+  print_header "PHASE 3: GENERATE HOURLY PARQUET" "-"
 
   CURRENT_YEAR=$(date +%Y)
   PREVIOUS_YEAR=$((CURRENT_YEAR - 1))
-  CURRENT_YEAR_PARQUET="${FINAL_PRECIP_DIR}/${CURRENT_YEAR}.parquet"
+  CURRENT_YEAR_PARQUET="${HOURLY_PRECIP_DIR}/${CURRENT_YEAR}.parquet"
   TRACKER_BEFORE_YEAR=$(date_year "$TRACKER_BEFORE")
   TRACKER_AFTER_YEAR=$(date_year "$TRACKER_AFTER")
   YEARS_TO_REBUILD=()
@@ -231,7 +243,7 @@ if [ $SKIP_PARQUET -eq 0 ]; then
   fi
 
   if [ ! -f "$CURRENT_YEAR_PARQUET" ] && year_has_csvs "$CURRENT_YEAR"; then
-    log "Current-year CSVs found but $CURRENT_YEAR.parquet is missing; regenerating"
+    log "Current-year CSVs found but hourly $CURRENT_YEAR.parquet is missing; regenerating"
     add_rebuild_year "$CURRENT_YEAR"
   fi
 
@@ -240,15 +252,22 @@ if [ $SKIP_PARQUET -eq 0 ]; then
     END_YEAR=$(max_rebuild_year)
 
     if [ $DRY_RUN -eq 1 ]; then
-      log "Would regenerate parquet for $START_YEAR through $END_YEAR"
+      log "Would regenerate hourly parquet for $START_YEAR through $END_YEAR"
     else
       if ! bash "$SCRIPT_GEN_PARQUET" --workers "$NUM_WORKERS" "$START_YEAR" "$END_YEAR"; then
-        error_log "ERROR: Phase 3 failed. CSVs intact in data/intermediate/06_precip/"
+        error_log "ERROR: Phase 3 failed. CSVs intact in data/intermediate/04_precip_data/f_extract_precip_by_adm2/"
+        exit 1
+      fi
+
+      print_header "PHASE 4: FINALIZE LOCAL DAILY PARQUET" "-"
+
+      if ! "$PYTHON_BIN" "$SCRIPT_FINALIZE_PRECIP" --years "$START_YEAR-$END_YEAR" --overwrite; then
+        error_log "ERROR: Phase 4 failed"
         exit 1
       fi
 
       if [ $SKIP_CLEANUP -eq 0 ] && [ ${#YEARS_TO_CLEANUP[@]} -gt 0 ]; then
-        print_header "PHASE 4: CLEANUP FINALIZED DAILY FILES" "-"
+        print_header "PHASE 5: CLEANUP FINALIZED DAILY FILES" "-"
 
         for year in "${YEARS_TO_CLEANUP[@]}"; do
           if ! cleanup_year_inputs "$year"; then
@@ -257,6 +276,17 @@ if [ $SKIP_PARQUET -eq 0 ]; then
           fi
         done
       fi
+    fi
+  fi
+
+  if [ $DRY_RUN -eq 1 ]; then
+    log "Would finalize any missing local daily precipitation parquets"
+  else
+    print_header "FINALIZE MISSING LOCAL DAILY PARQUETS" "-"
+
+    if ! "$PYTHON_BIN" "$SCRIPT_FINALIZE_PRECIP"; then
+      error_log "ERROR: Missing-finalization phase failed"
+      exit 1
     fi
   fi
 fi

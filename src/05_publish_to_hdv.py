@@ -4,7 +4,7 @@ from utils import ROOT_DIR, get_current_year, init_logging
 import logging
 
 # %% Logging
-init_logging("09")
+init_logging("05")
 
 # %% Smoke test
 client = DataverseClient(ROOT_DIR / "dataverse_config.json")
@@ -21,10 +21,16 @@ logging.info(client.get_year_doi())
 
 # %%
 data_dir = ROOT_DIR / "data" / "final"
+excluded_dirs = {
+    "metadata",
+    "04_wind_exposure_data",
+    "05_wr_wind_exposure_data",
+    "08_wind_exposure_data_local_time",
+    "08_wr_wind_exposure_data_local_time",
+    "flood",
+}
 exposures = [
-    d
-    for d in data_dir.iterdir()
-    if d.is_dir() and d.name != "04_wind_exposure_data" and d.name != "metadata"
+    d for d in data_dir.iterdir() if d.is_dir() and d.name not in excluded_dirs
 ]
 
 

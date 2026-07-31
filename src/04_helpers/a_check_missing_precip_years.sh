@@ -10,9 +10,9 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+PRECIP_DIR="${REPO_ROOT}/data/final/04_precip"
 
-log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [6a] $*"; }
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [4a] $*"; }
 
 CURRENT_YEAR=$(date +%Y)
 LAST_YEAR=$((CURRENT_YEAR - 1))

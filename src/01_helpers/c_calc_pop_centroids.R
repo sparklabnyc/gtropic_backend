@@ -9,7 +9,7 @@ suppressPackageStartupMessages({
   library(readr)
 })
 source(here("src", "utils.R"))
-init_logging("03")
+init_logging("1c")
 options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
 
@@ -28,7 +28,7 @@ parser$add_argument(
   help = paste(
     "Number of ADM2 polygons processed per chunk during raster extraction.",
     "Lower values (200-500) reduce peak memory use; higher values (500-2000)",
-    "are faster if RAM allows. Default: 1000."
+    "are faster if RAM allows. Default: 2000."
   )
 )
 parser$add_argument(
@@ -61,54 +61,64 @@ chunk_size <- args$chunk_size
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "03_pop_centroids")
+output_dir <- here(int_dir, "01_pop_data", "c_pop_centroids")
+metadata_dir <- here(final_dir, "metadata")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(metadata_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
-#' Calculate population-weighted centroids for a single year
-#'
-#' Loads a population raster, computes coordinate-weighted extraction across
-#' ADM2 polygons in chunks, and writes CSV of centroids to \code{output_dir}.
-#' For polygons where total population is zero, coordinates fall back to the
-#' geometric centroid supplied via \code{geo_centers}.
-#'
-#' @param pop_file   Character. Full path to a \code{.tif} population raster.
-#'   The year is parsed from the filename via \code{get_year_from_path()}.
-#' @param adm2_geojson An \code{sf} data frame of ADM2 polygons. Must contain
-#'   columns \code{shapeID}, \code{shapeGroup}, and \code{shapeName}.
-#' @param geo_centers A data frame with columns \code{shapeID}, \code{cen_x},
-#'   and \code{cen_y} giving geometric centroids used as fallbacks when a
-#'   polygon's total pop is zero (i.e. \code{weighted_x}/\code{weighted_y}
-#'   would be \code{NaN}).
-#' @param output_dir  Character. Directory in which to write the output CSV,
-#'   named \code{<year>.csv}.
-#' @param chunk_size  Integer. Number of ADM2 polygons to extract per chunk.
-#'   Smaller values lower peak memory; larger values improve throughput when RAM
-#'   allows. Default \code{2000}.
-#'
-#' @return Invisibly returns \code{NULL}. The side-effect is a CSV written to
-#'   \code{file.path(output_dir, paste0(year, ".csv"))} with columns:
-#'   \describe{
-#'     \item{shapeID}{ADM2 shape identifier.}
-#'     \item{country}{ISO country code (\code{shapeGroup}).}
-#'     \item{adm2}{ADM2 region name.}
-#'     \item{pop}{Total population within the polygon.}
-#'     \item{weighted_x}{Population-weighted longitude, or geometric centroid
-#'       longitude if total population is zero.}
-#'     \item{weighted_y}{Population-weighted latitude, or geometric centroid
-#'       latitude if total population is zero.}
-#'   }
-#'
-#' @examples
-#' \dontrun{
-#' process_year(
-#'   pop_file = "data/intermediate/01_interpolated_pop_data/1980.tif",
-#'   adm2_geojson = adm2_sf,
-#'   geo_centers = geo_centers_df,
-#'   output_dir = "data/intermediate/03_pop_centroids/",
-#'   chunk_size = 500L
-#' )
-#' }
+write_adm2_metadata <- function(adm2_geojson) {
+  who_key <- here(raw_dir, "who-regions.csv") |>
+    read_csv(show_col_types = FALSE) |>
+    rename(who_region = `World regions according to WHO`) |>
+    mutate(who_region = stringr::str_remove(who_region, " \\(WHO\\)"))
+
+  adm2_metadata <- adm2_geojson |>
+    sf::st_drop_geometry() |>
+    rename(
+      ADM2_ID = shapeID,
+      ADM2_NAME = shapeName,
+      Code = shapeGroup
+    ) |>
+    select(ADM2_ID, ADM2_NAME, Code) |>
+    distinct() |>
+    left_join(who_key, by = "Code") |>
+    select(-any_of("Year")) |>
+    mutate(
+      who_region = case_when(
+        Code == "TWN" ~ "Western Pacific",
+        Code == "VCT" ~ "Americas",
+        Code == "GRL" | Code == "XKX" | Code == "LIE" ~ "Europe",
+        Entity == "Gaza Strip" |
+          Entity == "West Bank" ~ "Eastern Mediterranean",
+        TRUE ~ who_region
+      ),
+      Entity = case_when(
+        Code == "TWN" ~ "Taiwan",
+        Code == "VCT" ~ "Saint Vincent and the Grenadines",
+        Code == "GRL" ~ "Greenland",
+        Code == "XKX" ~ "Republic of Kosovo",
+        Code == "LIE" ~ "Liechtenstein",
+        Code == "VAT" ~ "Vatican City State",
+        TRUE ~ Entity
+      )
+    ) |>
+    transmute(
+      ADM2_ID,
+      ADM2_NAME,
+      ADM2_GROUP = Code,
+      WHO_ENTITY = Entity,
+      WHO_REGION = who_region
+    )
+
+  arrow::write_parquet(
+    adm2_metadata,
+    here(metadata_dir, "adm2.parquet"),
+    compression = "gzip"
+  )
+}
+
+#' Calculate population-weighted centroids for a single year.
 process_year <- function(
   pop_file,
   adm2_geojson,
@@ -118,26 +128,18 @@ process_year <- function(
 ) {
   options(exactextractr.progress = FALSE)
   terra::terraOptions(progress = 0)
-  # Load raster
+
   pop_raster <- terra::rast(pop_file)
   names(pop_raster) <- "pop"
   year <- get_year_from_path(pop_file)
 
-  # Precompute coordinate-weighted rasters (once)
   wx <- pop_raster * terra::init(pop_raster, "x")
   wy <- pop_raster * terra::init(pop_raster, "y")
 
-  # Optional: force disk-backed rasters (safer for large data)
-  # wx <- terra::writeRaster(wx, tempfile(fileext = ".tif"), overwrite=TRUE) # nolint
-  # wy <- terra::writeRaster(wy, tempfile(fileext = ".tif"), overwrite=TRUE) # nolint
-
-  # Create chunk indices
   n <- nrow(adm2_geojson)
-
   starts <- seq(1, n, by = chunk_size)
   idx <- lapply(starts, function(s) s:min(s + chunk_size - 1, n))
 
-  # Process chunks
   results_list <- lapply(idx, function(i) {
     admin_chunk <- adm2_geojson[i, ]
 
@@ -147,8 +149,6 @@ process_year <- function(
 
     data.frame(
       shapeID = admin_chunk$shapeID,
-      country = admin_chunk$shapeGroup,
-      adm2 = admin_chunk$shapeName,
       pop = sum_pop,
       weighted_x = sum_wx / sum_pop,
       weighted_y = sum_wy / sum_pop
@@ -157,15 +157,24 @@ process_year <- function(
 
   results_df <- do.call(rbind, results_list)
 
-  results_repl0_df <- results_df |>
+  output_df <- results_df |>
     left_join(geo_centers, by = "shapeID") |>
     mutate(
       weighted_x = coalesce(weighted_x, cen_x),
       weighted_y = coalesce(weighted_y, cen_y)
     ) |>
-    select(-cen_x, -cen_y)
+    transmute(
+      ADM2_ID = shapeID,
+      POP = pop,
+      POP_CENTROID_LON = weighted_x,
+      POP_CENTROID_LAT = weighted_y
+    )
 
-  write_csv(results_repl0_df, here(output_dir, paste0(year, ".csv")))
+  arrow::write_parquet(
+    output_df,
+    here(output_dir, paste0(year, ".parquet")),
+    compression = "gzip"
+  )
   invisible(NULL)
 }
 
@@ -174,6 +183,8 @@ adm2_geojson <- sf::st_read(
   here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson"),
   quiet = TRUE
 )
+
+write_adm2_metadata(adm2_geojson)
 
 # Create geo_centers as fallback when an ADM2's final pop is 0
 valid_geoms <- adm2_geojson |> filter(sf::st_is_valid(geometry))
@@ -190,13 +201,13 @@ geo_centers <- adm2_valid |>
   sf::st_drop_geometry() |>
   select(shapeID, cen_x, cen_y)
 
-pop_dir <- here(int_dir, "01_interpolated_pop_data")
+pop_dir <- here(int_dir, "01_pop_data", "a_interpolated_pop_rasters")
 pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
 # Build & filter jobs ----------------------------------------------------------
-# Skip files whose CSVs already exist
+# Skip files whose parquets already exist
 already_done <- vapply(pop_files, function(f) {
-  file.exists(here(output_dir, paste0(get_year_from_path(f), ".csv")))
+  file.exists(here(output_dir, paste0(get_year_from_path(f), ".parquet")))
 }, logical(1))
 pending_files <- pop_files[!already_done]
 
@@ -204,7 +215,6 @@ log_info("{sum(already_done)}/{length(pop_files)} output files already exist")
 log_info("{length(pending_files)} files to generate")
 
 # Set parallel plan from CLI args ----------------------------------------------
-# Switch to plan(sequential) for debugging.
 if (num_workers > 1L) {
   plan(multisession, workers = num_workers)
   log_info("using {num_workers} workers (multisession)")
@@ -227,7 +237,9 @@ results <- future_map(pending_files, function(pop_file) {
   )
 }, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
-# Log from main process
+plan(sequential)
+
+# Log from main process --------------------------------------------------------
 purrr::walk(results, function(r) {
   if (r$ok) {
     log_info("year {r$year} complete")

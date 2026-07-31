@@ -232,15 +232,14 @@ gtropic_backend/
 ├── requirements.txt                  # pip-readable Python deps (edited by pip-compile)
 # Pipeline code:
 ├── src/                              # Directory with core gtropic pipeline scripts
-│   ├── 06_helpers/                   # Directory containing helper scripts needed by script 06
+│   ├── 01_helpers/                   # Directory containing helper scripts needed by script 01
+│   ├── 02_helpers/                   # Directory containing helper scripts needed by script 02
+│   ├── 04_helpers/                   # Directory containing helper scripts needed by script 04
 │   ├── 00_download_raw_data.sh       # Downloads raw input datasets
-│   ├── 01_interpolate_pop_raster.R   # Interpolates population raster data
-│   ├── 02_process_pop_data.R         # Processes population datasets per ADM2
-│   ├── 03_calc_pop_centroids.R       # Computes population-weighted centroids
-│   ├── 04_gen_best_track_data.R      # Models and generates wind exposure data
-│   ├── 05_gen_wr_track_data.R        # Models and generates wind radii exposure data
-│   ├── 06_precip_pipeline.sh         # Orchestrates precipitation download, parquet generation, and cleanup
-│   ├── 07_gen_flood_data.py          # Collates flooding exposure data
+│   ├── 01_process_pop_data.sh        # Orchestrates population data processing
+│   ├── 02_process_wind_data.sh       # Orchestrates wind exposure data processing
+│   ├── 03_process_flood_data.py      # Collates flooding exposure data
+│   ├── 04_process_precip_data.sh     # Orchestrates precipitation download, parquet generation, and cleanup
 │   ├── 08_stage_data_for_hdv.R       # Cleans up data files in preparation for hdv (TODO)
 │   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
 │   ├── DataverseClient.py            # Python class to communicate w/Dataverse API

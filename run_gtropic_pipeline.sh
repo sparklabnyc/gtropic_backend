@@ -21,6 +21,16 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
+if [[ -z "${PYTHON_BIN:-}" ]]; then
+    if command -v python > /dev/null 2>&1; then
+        PYTHON_BIN=python
+    elif command -v python3 > /dev/null 2>&1; then
+        PYTHON_BIN=python3
+    else
+        PYTHON_BIN=python
+    fi
+fi
+
 ###############################################################
 # LOGGING
 ###############################################################
@@ -80,7 +90,7 @@ run_step() {
     case "$ext" in
         sh)  bash "$script" ;;
         R)   Rscript "$script" ;;
-        py)  python "$script" ;;
+        py)  "$PYTHON_BIN" "$script" ;;
         *)   error_echo "ERROR: Unknown script extension '.$ext' for $script"; exit 1 ;;
     esac
 
@@ -94,12 +104,9 @@ run_step() {
 ###############################################################
 
 run_step "src/00_download_raw_data.sh"
-run_step "src/01_interpolate_pop_raster.R"
-run_step "src/02_process_pop_data.R"
-run_step "src/03_calc_pop_centroids.R"
-run_step "src/04_gen_best_track_data.R"
-run_step "src/05_gen_wr_track_data.R"
-run_step "src/06_precip_pipeline.sh"
-run_step "src/07_gen_flood_data.py"
+run_step "src/01_process_pop_data.sh"
+run_step "src/02_process_wind_data.sh"
+run_step "src/03_process_flood_data.py"
+run_step "src/04_process_precip_data.sh"
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"

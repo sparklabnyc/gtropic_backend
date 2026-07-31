@@ -98,7 +98,7 @@ def _parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     import cdsapi
 
-    init_logging("6e")
+    init_logging("4e")
     args = _parse_args()
 
     if args.start_date > args.end_date:
