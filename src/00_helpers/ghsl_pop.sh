@@ -163,16 +163,16 @@ ghsl_remove_year_files_from_dir() {
 
 cleanup_ghsl_downstream_files() {
     local from_year="$1"
-    local loss_summary="${REPO_ROOT}/data/intermediate/01_pop_data/b_pop_data_loss/all_years_loss.csv"
+    local loss_summary="${REPO_ROOT}/data/intermediate/01_pop/b_pop_data_loss/all_years_loss.csv"
 
     log " * GHSL provisional data changed; deleting downstream files for years >= ${from_year}."
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop_data/a_interpolated_pop_rasters" ".tif" "$from_year"
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop_data/b_pop_data_by_adm2" ".parquet" "$from_year"
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop_data/b_pop_data_loss" ".csv" "$from_year"
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop_data/c_pop_centroids" ".parquet" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop/a_interpolated_pop_rasters" ".tif" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop/b_pop_data_by_adm2" ".parquet" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop/b_pop_data_loss" ".csv" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/01_pop/c_pop_centroids" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/01_pop" ".parquet" "$from_year"
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/02_wind_data/a_best_track_data" ".parquet" "$from_year"
-    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/02_wind_data/b_wind_radii_data" ".parquet" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/02_wind/a_best_track_data" ".parquet" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/02_wind/b_wind_radii_data" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/exposures" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/storm_metadata" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/zero_pairs" ".parquet" "$from_year"

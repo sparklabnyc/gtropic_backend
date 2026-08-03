@@ -47,7 +47,7 @@ num_workers <- args$num_workers
 # Data directories -------------------------------------------------------------
 output_dir <- here(
   int_dir,
-  "01_pop_data",
+  "01_pop",
   "a_interpolated_pop_rasters"
 )
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)

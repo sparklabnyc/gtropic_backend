@@ -61,7 +61,7 @@ chunk_size <- args$chunk_size
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "01_pop_data", "c_pop_centroids")
+output_dir <- here(int_dir, "01_pop", "c_pop_centroids")
 metadata_dir <- here(final_dir, "metadata")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(metadata_dir, recursive = TRUE, showWarnings = FALSE)
@@ -201,7 +201,7 @@ geo_centers <- adm2_valid |>
   sf::st_drop_geometry() |>
   select(shapeID, cen_x, cen_y)
 
-pop_dir <- here(int_dir, "01_pop_data", "a_interpolated_pop_rasters")
+pop_dir <- here(int_dir, "01_pop", "a_interpolated_pop_rasters")
 pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
 # Build & filter jobs ----------------------------------------------------------

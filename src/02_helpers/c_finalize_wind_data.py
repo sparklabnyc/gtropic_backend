@@ -2,8 +2,8 @@
 c_finalize_wind_data.py
 Combines best-track and wind-radii wind exposure outputs into final datasets.
 
-For each year present in data/intermediate/02_wind_data/a_best_track_data or
-data/intermediate/02_wind_data/b_wind_radii_data, this script writes:
+For each year present in data/intermediate/02_wind/a_best_track_data or
+data/intermediate/02_wind/b_wind_radii_data, this script writes:
   data/final/02_wind/exposures/YYYY.parquet
   data/final/02_wind/storm_metadata/YYYY.parquet
   data/final/02_wind/zero_pairs/YYYY.parquet
@@ -26,8 +26,8 @@ from utils import ROOT_DIR, init_logging  # noqa: E402
 INT_DIR = ROOT_DIR / "data" / "intermediate"
 FINAL_DIR = ROOT_DIR / "data" / "final"
 
-BEST_TRACK_DIR = INT_DIR / "02_wind_data" / "a_best_track_data"
-WIND_RADII_DIR = INT_DIR / "02_wind_data" / "b_wind_radii_data"
+BEST_TRACK_DIR = INT_DIR / "02_wind" / "a_best_track_data"
+WIND_RADII_DIR = INT_DIR / "02_wind" / "b_wind_radii_data"
 POP_DIR = FINAL_DIR / "01_pop"
 
 EXPOSURE_DIR = FINAL_DIR / "02_wind" / "exposures"

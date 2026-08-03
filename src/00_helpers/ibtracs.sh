@@ -77,7 +77,7 @@ cleanup_ibtracs_downstream_files() {
     if [[ "${#IBTRACS_BT04_CHANGED_YEARS[@]}" -gt 0 ]]; then
         log " * IBTrACS changed years for best-track wind data: ${IBTRACS_BT04_CHANGED_YEARS[*]}"
         remove_year_files_by_list \
-            "${REPO_ROOT}/data/intermediate/02_wind_data/a_best_track_data" \
+            "${REPO_ROOT}/data/intermediate/02_wind/a_best_track_data" \
             ".parquet" \
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"
         remove_year_files_by_list \
@@ -99,7 +99,7 @@ cleanup_ibtracs_downstream_files() {
     if [[ "${#IBTRACS_WR05_CHANGED_YEARS[@]}" -gt 0 ]]; then
         log " * IBTrACS changed years for wind-radii data: ${IBTRACS_WR05_CHANGED_YEARS[*]}"
         remove_year_files_by_list \
-            "${REPO_ROOT}/data/intermediate/02_wind_data/b_wind_radii_data" \
+            "${REPO_ROOT}/data/intermediate/02_wind/b_wind_radii_data" \
             ".parquet" \
             "${IBTRACS_WR05_CHANGED_YEARS[@]}"
         remove_year_files_by_list \

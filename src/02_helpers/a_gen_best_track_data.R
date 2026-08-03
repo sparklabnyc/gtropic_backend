@@ -60,7 +60,7 @@ max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "02_wind_data", "a_best_track_data")
+output_dir <- here(int_dir, "02_wind", "a_best_track_data")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load data and set file paths -------------------------------------------------
@@ -97,7 +97,7 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
   ) |>
   na.omit()
 
-centroid_dir <- here(int_dir, "01_pop_data", "c_pop_centroids")
+centroid_dir <- here(int_dir, "01_pop", "c_pop_centroids")
 centroid_files <- sort(list.files(
   centroid_dir,
   pattern = "\\.parquet$", full.names = TRUE

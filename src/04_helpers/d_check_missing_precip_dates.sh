@@ -10,8 +10,8 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/f_extract_precip_by_adm2"
-HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/g_hourly_precip_data_per_year"
+PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/04_precip/f_extract_precip_by_adm2"
+HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip/g_hourly_precip_data_per_year"
 FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/04_precip"
 TRACKER_FILE="${REPO_ROOT}/data/raw/era5_precip/latest_downloaded.txt"
 

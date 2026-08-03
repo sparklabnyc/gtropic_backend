@@ -3,7 +3,7 @@ h_finalize_precip_data.py
 Aggregates hourly UTC precipitation data into local daily ADM2 exposures.
 
 For each year present in
-data/intermediate/04_precip_data/g_hourly_precip_data_per_year, this script
+data/intermediate/04_precip/g_hourly_precip_data_per_year, this script
 writes:
   data/final/04_precip/YYYY.parquet
 
@@ -28,7 +28,7 @@ from utils import ROOT_DIR, init_logging  # noqa: E402
 INT_DIR = ROOT_DIR / "data" / "intermediate"
 FINAL_DIR = ROOT_DIR / "data" / "final"
 
-HOURLY_PRECIP_DIR = INT_DIR / "04_precip_data" / "g_hourly_precip_data_per_year"
+HOURLY_PRECIP_DIR = INT_DIR / "04_precip" / "g_hourly_precip_data_per_year"
 POP_DIR = FINAL_DIR / "01_pop"
 OUTPUT_DIR = FINAL_DIR / "04_precip"
 
@@ -238,9 +238,7 @@ def process_year(year: int, overwrite: bool) -> None:
     warned_missing_timezones: set[str] = set()
     nan_adm2_ids: set[str] = set()
     parts = [
-        aggregate_file(
-            path, year, timezone_map, warned_missing_timezones, nan_adm2_ids
-        )
+        aggregate_file(path, year, timezone_map, warned_missing_timezones, nan_adm2_ids)
         for path in input_paths
     ]
     parts = [part for part in parts if not part.empty]

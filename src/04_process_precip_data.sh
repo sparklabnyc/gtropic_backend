@@ -29,8 +29,8 @@ SCRIPT_FINALIZE_PRECIP="${SCRIPT_DIR}/04_helpers/h_finalize_precip_data.py"
 
 SHAPEFILE="${REPO_ROOT}/data/raw/geoBoundariesCGAZ_ADM2.geojson"
 RAW_PRECIP_DIR="${REPO_ROOT}/data/raw/era5_precip"
-INTERMEDIATE_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/f_extract_precip_by_adm2"
-HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip_data/g_hourly_precip_data_per_year"
+INTERMEDIATE_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip/f_extract_precip_by_adm2"
+HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip/g_hourly_precip_data_per_year"
 FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/04_precip"
 TRACKER_FILE="${RAW_PRECIP_DIR}/latest_downloaded.txt"
 
@@ -255,7 +255,7 @@ if [ $SKIP_PARQUET -eq 0 ]; then
       log "Would regenerate hourly parquet for $START_YEAR through $END_YEAR"
     else
       if ! bash "$SCRIPT_GEN_PARQUET" --workers "$NUM_WORKERS" "$START_YEAR" "$END_YEAR"; then
-        error_log "ERROR: Phase 3 failed. CSVs intact in data/intermediate/04_precip_data/f_extract_precip_by_adm2/"
+        error_log "ERROR: Phase 3 failed. CSVs intact in data/intermediate/04_precip/f_extract_precip_by_adm2/"
         exit 1
       fi
 

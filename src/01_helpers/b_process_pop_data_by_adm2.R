@@ -39,8 +39,8 @@ if (is.na(chunk_size) || chunk_size < 1L) {
 }
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "01_pop_data", "b_pop_data_by_adm2")
-loss_dir <- here(int_dir, "01_pop_data", "b_pop_data_loss")
+output_dir <- here(int_dir, "01_pop", "b_pop_data_by_adm2")
+loss_dir <- here(int_dir, "01_pop", "b_pop_data_loss")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loss_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -50,7 +50,7 @@ adm2_geojson <- sf::st_read(
   quiet = TRUE
 )
 
-pop_dir <- here(int_dir, "01_pop_data", "a_interpolated_pop_rasters")
+pop_dir <- here(int_dir, "01_pop", "a_interpolated_pop_rasters")
 pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
 # Helper fns -------------------------------------------------------------------

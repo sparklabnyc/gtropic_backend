@@ -61,7 +61,41 @@ docker build --target prod -t \
 
 [^3]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching, but there is also no need to rebuild the image unless changes have been made to any of the following files since your last build: `renv.lock`, `.Rprofile`, `.stormwindmodel_sha`, `renv/activate.R`, `renv/settings.json`, `Dockerfile`, `.dockerignore`, `run_gtropic_pipeline.sh`, or any of the `src/` files.
 
-### 6. Run the pipeline
+### 6. (For developers only) Download the historical precipitation data
+
+For developers, so you don't need to redownload gigabytes and gigabytes of raw hourly precipitation data, you should download the intermediate yearly precipitation parquet files. First, create and move into the directory those files will reside in with:
+```bash
+mkdir -p data/intermediate/04_precip/g_hourly_precip_data_per_year
+cd data/intermediate/04_precip/g_hourly_precip_data_per_year
+```
+Next, use `rclone` (setup if needed) to download the data from Google Drive:
+```bash
+rclone copy -P google_drive:"world_summaries_precip_compressed" . --drive-shared-with-me
+```
+At this point, remove the unnecessary shapefiles dir with:
+```bash
+rm -rf shapefiles
+```
+Rename the files to remove their redundant prefixes:
+```bash
+find . -maxdepth 2 -type f -name '*.parquet' -path './[0-9][0-9][0-9][0-9]/*.parquet' -exec sh -c '
+for f do
+  d=${f%/*}
+  y=${d##*/}
+  mv -- "$f" "$d/$y.parquet"
+done
+' sh {} +
+```
+And finally, move the files up to the current dir from their sub dirs:
+```bash
+find . -mindepth 2 -maxdepth 2 -type f -name '*.parquet' -exec mv -n {} . \; && find . -mindepth 1 -maxdepth 1 -type d -regex './[0-9]{4}' -empty -delete
+```
+And delete the leftover sub dirs:
+```bash
+rm -rf */
+```
+
+### 7. Run the pipeline
 Run the pipeline with:[^4]
 ```bash
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
@@ -77,7 +111,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 
 As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-### 7. Clean up
+### 8. Clean up
 
 There shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
 
@@ -240,8 +274,7 @@ gtropic_backend/
 │   ├── 02_process_wind_data.sh       # Orchestrates wind exposure data processing
 │   ├── 03_process_flood_data.py      # Collates flooding exposure data
 │   ├── 04_process_precip_data.sh     # Orchestrates precipitation download, parquet generation, and cleanup
-│   ├── 08_stage_data_for_hdv.R       # Cleans up data files in preparation for hdv (TODO)
-│   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
+│   ├── 05_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
 │   ├── DataverseClient.py            # Python class to communicate w/Dataverse API
 │   ├── files_differ.py               # Helper fns checking updates to raw data files
 │   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv

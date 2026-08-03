@@ -22,14 +22,14 @@ options(exactextractr.progress = FALSE)
 # a fresh reset; the true reset lands one hour later, at 01:00. Tolerate tiny
 # negative diffs (float noise) silently; anything past this is a real problem
 # (missing/misaligned file) and gets logged instead of silently clipped.
-NEGATIVE_WARN_THRESHOLD_CM <- -0.005 # ~0.05 mm
+negative_warn_threshold_cm <- -0.005 # ~0.05 mm
 
 # World hourly rainfall record is ~305mm (Holt, Missouri, 1947); 400mm/hour
 # is well past any verified observation, so a corrected value at or above
 # this is almost certainly a pipeline defect (e.g. a missed de-accumulation
 # boundary), not real rain. Flagged, not clipped, so it stays visible for
 # investigation rather than silently disappearing.
-WORLD_RECORD_THRESHOLD_CM <- 40 # 400 mm/hour
+world_record_threshold_cm <- 40 # 400 mm/hour
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -95,7 +95,7 @@ num_workers <- args$num_workers
 # Data directories -------------------------------------------------------------
 precip_nc_dir <- here("data", "raw", "era5_precip")
 output_dir <- here(
-  "data", "intermediate", "04_precip_data", "f_extract_precip_by_adm2"
+  "data", "intermediate", "04_precip", "f_extract_precip_by_adm2"
 )
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -171,17 +171,17 @@ load_prev_day_last_layer <- function(current_date) {
 
 #' Clip near-zero negative de-accumulation diffs, warn on larger ones.
 #'
-#' @param values      Numeric matrix/vector of de-accumulated hourly values (cm).
+#' @param values Numeric matrix/vector of de-accumulated hourly values (cm).
 #' @param current_date Date. Used only for the warning message.
 #'
 #' @return \code{values} with negatives clipped to 0; \code{NA} preserved.
 clip_negative <- function(values, current_date) {
-  bad <- values < NEGATIVE_WARN_THRESHOLD_CM
+  bad <- values < negative_warn_threshold_cm
   bad[is.na(bad)] <- FALSE
   if (any(bad)) {
     log_warn(paste0(
       "{sum(bad)} ADM2/hour cell(s) at {current_date} had a de-accumulated ",
-      "diff below {NEGATIVE_WARN_THRESHOLD_CM} cm ",
+      "diff below {negative_warn_threshold_cm} cm ",
       "(min = {round(min(values[bad], na.rm = TRUE), 4)}); clipping to 0"
     ))
   }
@@ -201,7 +201,7 @@ clip_negative <- function(values, current_date) {
 #'
 #' @return Invisibly returns \code{NULL}.
 check_world_record <- function(values, shape_ids, hrs, current_date) {
-  extreme <- which(values >= WORLD_RECORD_THRESHOLD_CM, arr.ind = TRUE)
+  extreme <- which(values >= world_record_threshold_cm, arr.ind = TRUE)
   if (nrow(extreme) == 0) {
     return(invisible(NULL))
   }
@@ -210,7 +210,7 @@ check_world_record <- function(values, shape_ids, hrs, current_date) {
   worst <- extreme[which.max(values[extreme]), ]
   log_error(paste0(
     "{nrow(extreme)} ADM2/hour cell(s) at {current_date} exceed the ",
-    "{WORLD_RECORD_THRESHOLD_CM} cm/hour ({WORLD_RECORD_THRESHOLD_CM * 10} ",
+    "{world_record_threshold_cm} cm/hour ({world_record_threshold_cm * 10} ",
     "mm/hour) world-record threshold. Worst: shapeID ",
     "{shape_ids[worst[\"row\"]]}, hour {hrs[worst[\"col\"]]}, ",
     "{round(max_val, 2)} cm/hour. Likely a pipeline defect, not real rain."
@@ -231,7 +231,7 @@ check_world_record <- function(values, shape_ids, hrs, current_date) {
 #' linear, differencing the extracted per-ADM2 means is equivalent to
 #' differencing the raw rasters first and extracting after, so this is done
 #' at the (much cheaper) ADM2 level. Writes a CSV to
-#' \code{data/intermediate/04_precip_data/f_extract_precip_by_adm2/<year>/}
+#' \code{data/intermediate/04_precip/f_extract_precip_by_adm2/<year>/}
 #' as \code{precip_<YYYY_MM_DD>.csv}.
 #' Each row is one ADM2 polygon;
 #' columns are \code{shapeID} plus \code{hour_<H>_cm} (de-accumulated,

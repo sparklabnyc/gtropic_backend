@@ -2,7 +2,7 @@
 d_append_timezones.py
 Appends IANA timezones to ADM2 population centroid parquet files.
 
-For each YYYY.parquet in data/intermediate/01_pop_data/c_pop_centroids, the
+For each YYYY.parquet in data/intermediate/01_pop/c_pop_centroids, the
 script infers the timezone at each population-weighted centroid and writes:
   data/final/01_pop/YYYY.parquet
 
@@ -28,7 +28,7 @@ from utils import ROOT_DIR, init_logging  # noqa: E402
 INT_DIR = ROOT_DIR / "data" / "intermediate"
 FINAL_DIR = ROOT_DIR / "data" / "final"
 
-POP_CENTROID_DIR = INT_DIR / "01_pop_data" / "c_pop_centroids"
+POP_CENTROID_DIR = INT_DIR / "01_pop" / "c_pop_centroids"
 OUTPUT_DIR = FINAL_DIR / "01_pop"
 
 USE_CLOSEST_TIMEZONE_FALLBACK = False

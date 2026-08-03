@@ -15,9 +15,9 @@ init_logging("4g")
 parser <- ArgumentParser(
   description = paste(
     "Collect per-date precipitation CSVs from",
-    "data/intermediate/04_precip_data/f_extract_precip_by_adm2",
+    "data/intermediate/04_precip/f_extract_precip_by_adm2",
     "into yearly hourly parquets under",
-    "data/intermediate/04_precip_data/g_hourly_precip_data_per_year."
+    "data/intermediate/04_precip/g_hourly_precip_data_per_year."
   )
 )
 parser$add_argument(
@@ -69,10 +69,10 @@ num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 precip_csv_dir <- here(
-  "data", "intermediate", "04_precip_data", "f_extract_precip_by_adm2"
+  "data", "intermediate", "04_precip", "f_extract_precip_by_adm2"
 )
 output_dir <- here(
-  "data", "intermediate", "04_precip_data", "g_hourly_precip_data_per_year"
+  "data", "intermediate", "04_precip", "g_hourly_precip_data_per_year"
 )
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -122,9 +122,9 @@ read_precip_csv <- function(path) {
 #' Collect hourly precipitation CSVs for one UTC year into a parquet file.
 #'
 #' Reads all daily CSVs for \code{year} from
-#' \code{data/intermediate/04_precip_data/f_extract_precip_by_adm2/<year>/}
+#' \code{data/intermediate/04_precip/f_extract_precip_by_adm2/<year>/}
 #' and writes a gzip-compressed parquet to
-#' data/intermediate/04_precip_data/g_hourly_precip_data_per_year/<year>.parquet
+#' data/intermediate/04_precip/g_hourly_precip_data_per_year/<year>.parquet
 #'
 #' @param year Integer. Calendar year to process.
 #'

@@ -16,7 +16,7 @@ Output: data/final/03_flood/{year}.parquet, columns:
   PROP_FLOODED_AREA, PROP_FLOODED_POP, FLOODED_POP_CENTROID
 
 Years are auto-discovered from
-data/intermediate/01_pop_data/a_interpolated_pop_rasters/*.tif unless --years
+data/intermediate/01_pop/a_interpolated_pop_rasters/*.tif unless --years
 is passed. Already-existing outputs are skipped. Run with --help for CLI options.
 """
 
@@ -49,7 +49,7 @@ FINAL_DIR = ROOT_DIR / "data" / "final"
 FLOOD_PARQUET = RAW_DIR / "groundsource_2026.parquet"
 ADM2_GEOJSON = RAW_DIR / "geoBoundariesCGAZ_ADM2.geojson"
 ADM2_CACHE = INT_DIR / "adm2_boundaries.cached.parquet"
-POP_GRID_DIR = INT_DIR / "01_pop_data" / "a_interpolated_pop_rasters"
+POP_GRID_DIR = INT_DIR / "01_pop" / "a_interpolated_pop_rasters"
 POP_DIR = FINAL_DIR / "01_pop"
 FLOOD_OUTPUT_DIR = FINAL_DIR / "03_flood"
 
@@ -377,7 +377,7 @@ def main() -> None:
         help=(
             "Year range to process (e.g. 2000-2026). "
             "Defaults to all years discovered from "
-            "data/intermediate/01_pop_data/a_interpolated_pop_rasters/*.tif."
+            "data/intermediate/01_pop/a_interpolated_pop_rasters/*.tif."
         ),
     )
     parser.add_argument(
