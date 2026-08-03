@@ -16,12 +16,30 @@ init_logging("4f")
 terra::terraOptions(progress = 0)
 options(exactextractr.progress = FALSE)
 
+# ERA5-Land total_precipitation is accumulated since the start of each daily
+# forecast cycle, not an instantaneous per-hour value. The value archived
+# under 00:00 of day D is the last accumulation step of day D-1's cycle, not
+# a fresh reset; the true reset lands one hour later, at 01:00. Tolerate tiny
+# negative diffs (float noise) silently; anything past this is a real problem
+# (missing/misaligned file) and gets logged instead of silently clipped.
+NEGATIVE_WARN_THRESHOLD_CM <- -0.005 # ~0.05 mm
+
+# World hourly rainfall record is ~305mm (Holt, Missouri, 1947); 400mm/hour
+# is well past any verified observation, so a corrected value at or above
+# this is almost certainly a pipeline defect (e.g. a missed de-accumulation
+# boundary), not real rain. Flagged, not clipped, so it stays visible for
+# investigation rather than silently disappearing.
+WORLD_RECORD_THRESHOLD_CM <- 40 # 400 mm/hour
+
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
   description = paste(
-    "Extract hourly ERA5-Land precipitation to per-ADM2 CSVs.",
-    "Produces one CSV per date with area-weighted mean (cm) and",
-    "volumetric sum (m^3) for each ADM2 polygon."
+    "Extract de-accumulated hourly ERA5-Land precipitation to per-ADM2 CSVs.",
+    "ERA5-Land total_precipitation is accumulated since the start of each",
+    "forecast cycle, so raw values are differenced across consecutive hours",
+    "(and across the previous day's reset boundary) before being written.",
+    "Produces one CSV per date with area-weighted mean (cm) for each ADM2",
+    "polygon."
   )
 )
 parser$add_argument(
@@ -120,15 +138,105 @@ load_precip_raster <- function(current_date) {
   r_stack
 }
 
-#' Extract area-weighted precipitation for all ADM2 polygons for one date.
+#' Load only the last accumulated time step of the previous day's NetCDF.
 #'
-#' Loads the ERA5-Land total precipitation raster stack for \code{current_date},
-#' runs \code{exact_extract} with area weights, and writes a CSV to
+#' Used as the boundary value to de-accumulate the current day's hour 0,
+#' since hour 0's raw value is actually the tail end of the previous day's
+#' forecast cycle. Reads only the final time slice (not the whole file) to
+#' avoid loading a full extra day's raster into memory.
+#'
+#' @param current_date Date. The date being processed.
+#'
+#' @return A single-layer SpatRaster, or \code{NULL} if the previous day's
+#'   NetCDF is not available.
+load_prev_day_last_layer <- function(current_date) {
+  prev_date <- current_date - 1
+  nc_file <- nc_path(prev_date)
+  if (!file.exists(nc_file)) {
+    return(NULL)
+  }
+
+  nc <- nc_open(nc_file)
+  n_times <- nc$var[["tp"]]$varsize[3]
+  dat_last <- ncvar_get(
+    nc, "tp",
+    start = c(1, 1, n_times), count = c(-1, -1, 1)
+  )
+  nc_close(nc)
+
+  r <- rast(t(dat_last), extent = ext(-180, 180, -90, 90), crs = "EPSG:4326")
+  names(r) <- sprintf("era5_p_prevday_last_%s", format(prev_date, "%Y-%m-%d"))
+  r
+}
+
+#' Clip near-zero negative de-accumulation diffs, warn on larger ones.
+#'
+#' @param values      Numeric matrix/vector of de-accumulated hourly values (cm).
+#' @param current_date Date. Used only for the warning message.
+#'
+#' @return \code{values} with negatives clipped to 0; \code{NA} preserved.
+clip_negative <- function(values, current_date) {
+  bad <- values < NEGATIVE_WARN_THRESHOLD_CM
+  bad[is.na(bad)] <- FALSE
+  if (any(bad)) {
+    log_warn(paste0(
+      "{sum(bad)} ADM2/hour cell(s) at {current_date} had a de-accumulated ",
+      "diff below {NEGATIVE_WARN_THRESHOLD_CM} cm ",
+      "(min = {round(min(values[bad], na.rm = TRUE), 4)}); clipping to 0"
+    ))
+  }
+  pmax(values, 0)
+}
+
+#' Log any de-accumulated hourly value at or above the world hourly rainfall
+#' record, without altering the value.
+#'
+#' @param values       Numeric matrix of de-accumulated hourly values (cm),
+#'   ADM2 x hour.
+#' @param shape_ids    Character vector of ADM2 shapeIDs, aligned to rows of
+#'   \code{values}.
+#' @param hrs          Integer vector of hour labels, aligned to columns of
+#'   \code{values}.
+#' @param current_date Date. Used only for the warning message.
+#'
+#' @return Invisibly returns \code{NULL}.
+check_world_record <- function(values, shape_ids, hrs, current_date) {
+  extreme <- which(values >= WORLD_RECORD_THRESHOLD_CM, arr.ind = TRUE)
+  if (nrow(extreme) == 0) {
+    return(invisible(NULL))
+  }
+
+  max_val <- max(values[extreme], na.rm = TRUE)
+  worst <- extreme[which.max(values[extreme]), ]
+  log_error(paste0(
+    "{nrow(extreme)} ADM2/hour cell(s) at {current_date} exceed the ",
+    "{WORLD_RECORD_THRESHOLD_CM} cm/hour ({WORLD_RECORD_THRESHOLD_CM * 10} ",
+    "mm/hour) world-record threshold. Worst: shapeID ",
+    "{shape_ids[worst[\"row\"]]}, hour {hrs[worst[\"col\"]]}, ",
+    "{round(max_val, 2)} cm/hour. Likely a pipeline defect, not real rain."
+  ))
+  invisible(NULL)
+}
+
+#' Extract area-weighted, de-accumulated precipitation for all ADM2 polygons
+#' for one date.
+#'
+#' Loads the ERA5-Land total precipitation raster stack for \code{current_date}
+#' plus the previous day's last accumulated time step, runs
+#' \code{exact_extract} with area weights once over the combined stack, then
+#' de-accumulates the resulting per-ADM2 means: \code{hour_0 = raw_today[0] -
+#' raw_prevday[last]} (diff across the true reset boundary), \code{hour_1 =
+#' raw_today[1]} (the fresh reset step, used as-is), and \code{hour_h =
+#' raw_today[h] - raw_today[h-1]} for h >= 2. Since area-weighted mean is
+#' linear, differencing the extracted per-ADM2 means is equivalent to
+#' differencing the raw rasters first and extracting after, so this is done
+#' at the (much cheaper) ADM2 level. Writes a CSV to
 #' \code{data/intermediate/04_precip_data/f_extract_precip_by_adm2/<year>/}
 #' as \code{precip_<YYYY_MM_DD>.csv}.
 #' Each row is one ADM2 polygon;
-#' columns are \code{shapeID} plus \code{hour_<H>_cm} (area-weighted mean,
-#' metres → cm) for each of the 24 hourly ERA5-Land time steps (H = 0, …, 23).
+#' columns are \code{shapeID} plus \code{hour_<H>_cm} (de-accumulated,
+#' area-weighted mean, metres → cm) for each of the 24 hourly ERA5-Land time
+#' steps (H = 0, …, 23).
 #'
 #' @param current_date Date. The date to process.
 #' @param adm2_sf      An \code{sf} data frame of ADM2 polygons. Must contain
@@ -145,30 +253,69 @@ extract_precip_for_date <- function(current_date, adm2_sf) {
     return(invisible(NULL))
   }
 
+  prev_layer <- load_prev_day_last_layer(current_date)
+  has_prev <- !is.null(prev_layer)
+  if (!has_prev) {
+    log_warn(paste0(
+      "Previous day's NetCDF not found for {current_date - 1}; hour 0 for ",
+      "{current_date} cannot be corrected across the reset boundary and ",
+      "will use the raw (uncorrected) accumulated value"
+    ))
+  }
+
+  combined_stack <- if (has_prev) c(prev_layer, r_stack) else r_stack
+
   extracted <- exact_extract(
-    x        = r_stack,
+    x        = combined_stack,
     y        = adm2_sf,
     weights  = "area",
     fun      = "weighted_mean",
     progress = FALSE
   )
 
+  date_str <- format(current_date, "%Y-%m-%d")
+  n_adm2 <- nrow(adm2_sf)
   hrs <- seq(0, 23, by = 1)
-  result <- data.frame(shapeID = adm2_sf$shapeID)
 
+  raw_cm <- matrix(NA_real_, nrow = n_adm2, ncol = length(hrs))
   for (i in seq_along(hrs)) {
-    hr <- hrs[i]
-    date_str <- format(current_date, "%Y-%m-%d")
     mean_col <- paste0("weighted_mean.era5_p_daily_", date_str, "_", i)
-
     if (!(mean_col %in% names(extracted))) {
       log_warn(
-        "Layer {mean_col} not found for {current_date}, skipping hour {hr}"
+        "Layer {mean_col} not found for {current_date}, skipping hour {hrs[i]}"
       )
       next
     }
+    raw_cm[, i] <- extracted[[mean_col]] * 100
+  }
 
-    result[[paste0("hour_", hr, "_cm")]] <- extracted[[mean_col]] * 100
+  prev_last_cm <- rep(NA_real_, n_adm2)
+  if (has_prev) {
+    prev_mean_col <- paste0("weighted_mean.", names(prev_layer))
+    if (prev_mean_col %in% names(extracted)) {
+      prev_last_cm <- extracted[[prev_mean_col]] * 100
+    }
+  }
+
+  corrected_cm <- matrix(NA_real_, nrow = n_adm2, ncol = length(hrs))
+  corrected_cm[, 1] <- ifelse(
+    is.na(prev_last_cm), raw_cm[, 1], raw_cm[, 1] - prev_last_cm
+  )
+  if (ncol(raw_cm) >= 2) {
+    corrected_cm[, 2] <- raw_cm[, 2]
+  }
+  if (ncol(raw_cm) >= 3) {
+    for (i in 3:ncol(raw_cm)) {
+      corrected_cm[, i] <- raw_cm[, i] - raw_cm[, i - 1]
+    }
+  }
+
+  corrected_cm <- clip_negative(corrected_cm, current_date)
+  check_world_record(corrected_cm, adm2_sf$shapeID, hrs, current_date)
+
+  result <- data.frame(shapeID = adm2_sf$shapeID)
+  for (i in seq_along(hrs)) {
+    result[[paste0("hour_", hrs[i], "_cm")]] <- corrected_cm[, i]
   }
 
   out_path <- precip_csv_path(current_date)

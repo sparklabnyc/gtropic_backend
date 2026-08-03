@@ -126,6 +126,7 @@ def aggregate_timezone_hours(
     df: pd.DataFrame,
     tz_name: str,
     year: int,
+    nan_adm2_ids: set[str],
 ) -> pd.DataFrame:
     parts = []
     base_utc = df["UTC_DATE"]
@@ -139,15 +140,20 @@ def aggregate_timezone_hours(
         if not keep.any():
             continue
 
+        hour_values = pd.to_numeric(df.loc[keep, col], errors="coerce")
+        # NaN here means either an unparseable raw value, or (the common
+        # case) exact_extract's weighted_mean found no valid ERA5-Land land
+        # cell overlapping this ADM2 (e.g. small coastal/island shapes).
+        # Treated as 0 precip below, but tracked so it's not silently
+        # indistinguishable from a confirmed zero.
+        nan_adm2_ids.update(df.loc[keep, "ADM2_ID"][hour_values.isna()])
+
         parts.append(
             pd.DataFrame(
                 {
                     "ADM2_ID": df.loc[keep, "ADM2_ID"].to_numpy(),
                     "LOCAL_DATE": local_datetimes.loc[keep].dt.date.to_numpy(),
-                    "PRECIP_MM": pd.to_numeric(df.loc[keep, col], errors="coerce")
-                    .fillna(0)
-                    .mul(10)
-                    .to_numpy(),
+                    "PRECIP_MM": hour_values.fillna(0).mul(10).to_numpy(),
                 }
             )
         )
@@ -167,6 +173,7 @@ def aggregate_file(
     year: int,
     timezone_map: dict[str, str],
     warned_missing_timezones: set[str],
+    nan_adm2_ids: set[str],
 ) -> pd.DataFrame:
     df = read_hourly_precip(path, year)
     df["TIMEZONE"] = df["ADM2_ID"].map(timezone_map)
@@ -182,7 +189,7 @@ def aggregate_file(
     parts = []
     for tz_name, idx in df.groupby("TIMEZONE", dropna=False).groups.items():
         tz_name = valid_timezone_name(str(tz_name), year)
-        aggregated = aggregate_timezone_hours(df.loc[idx], tz_name, year)
+        aggregated = aggregate_timezone_hours(df.loc[idx], tz_name, year, nan_adm2_ids)
         if not aggregated.empty:
             parts.append(aggregated)
 
@@ -229,11 +236,21 @@ def process_year(year: int, overwrite: bool) -> None:
         )
 
     warned_missing_timezones: set[str] = set()
+    nan_adm2_ids: set[str] = set()
     parts = [
-        aggregate_file(path, year, timezone_map, warned_missing_timezones)
+        aggregate_file(
+            path, year, timezone_map, warned_missing_timezones, nan_adm2_ids
+        )
         for path in input_paths
     ]
     parts = [part for part in parts if not part.empty]
+
+    if nan_adm2_ids:
+        logging.warning(
+            f"  * {year}: {len(nan_adm2_ids)} ADM2(s) had at least one hour with "
+            "no valid precipitation value (e.g. no ERA5-Land land coverage); "
+            "those hours were treated as 0 mm"
+        )
 
     if parts:
         result = (
