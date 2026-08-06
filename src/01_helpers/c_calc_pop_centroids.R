@@ -133,8 +133,20 @@ process_year <- function(
   names(pop_raster) <- "pop"
   year <- get_year_from_path(pop_file)
 
-  wx <- pop_raster * terra::init(pop_raster, "x")
-  wy <- pop_raster * terra::init(pop_raster, "y")
+  # Population-weighted spherical (unit-vector) mean. Each cell becomes a unit
+  # vector on the sphere and the weighted vector sum is converted back to
+  # lat/lon, so both coordinates come out of a single average rather than two
+  # independent 1-D means. That removes the +/-180 seam -- an arithmetic mean
+  # of longitude puts Fiji's Cakaudrove 3,285 km out into the Coral Sea -- and
+  # it subsumes the cos(latitude) meridian-convergence weighting that the US
+  # Census Bureau centre-of-population formula applies to longitude. Away from
+  # the antimeridian it reduces to that formula; across it, it stays correct.
+  lat_rad <- terra::init(pop_raster, "y") * (pi / 180)
+  lon_rad <- terra::init(pop_raster, "x") * (pi / 180)
+  cos_lat <- cos(lat_rad)
+  wx <- pop_raster * cos_lat * cos(lon_rad)
+  wy <- pop_raster * cos_lat * sin(lon_rad)
+  wz <- pop_raster * sin(lat_rad)
 
   n <- nrow(adm2_geojson)
   starts <- seq(1, n, by = chunk_size)
@@ -144,14 +156,27 @@ process_year <- function(
     admin_chunk <- adm2_geojson[i, ]
 
     sum_pop <- exact_extract(pop_raster, admin_chunk, "sum", progress = FALSE)
-    sum_wx <- exact_extract(wx, admin_chunk, "sum", progress = FALSE)
-    sum_wy <- exact_extract(wy, admin_chunk, "sum", progress = FALSE)
+    sum_x <- exact_extract(wx, admin_chunk, "sum", progress = FALSE)
+    sum_y <- exact_extract(wy, admin_chunk, "sum", progress = FALSE)
+    sum_z <- exact_extract(wz, admin_chunk, "sum", progress = FALSE)
+
+    # Read both coordinates off the resultant vector. Longitude is its
+    # direction in the equatorial plane; latitude is its elevation above that
+    # plane, so longitudinal spread shrinks sqrt(x^2 + y^2) and nudges the
+    # latitude poleward -- the coupling a pair of independent 1-D means misses.
+    # atan2(0, 0) is 0, which would silently park a zero-population ADM2 at
+    # (0, 0), so NA both and let the geometric-centroid fallback below take it.
+    weighted_lon <- atan2(sum_y, sum_x) / (pi / 180)
+    weighted_lat <- atan2(sum_z, sqrt(sum_x^2 + sum_y^2)) / (pi / 180)
+    degenerate <- !is.finite(sum_pop) | sum_pop <= 0
+    weighted_lon[degenerate] <- NA_real_
+    weighted_lat[degenerate] <- NA_real_
 
     data.frame(
       shapeID = admin_chunk$shapeID,
       pop = sum_pop,
-      weighted_x = sum_wx / sum_pop,
-      weighted_y = sum_wy / sum_pop
+      weighted_x = weighted_lon,
+      weighted_y = weighted_lat
     )
   })
 
@@ -229,6 +254,11 @@ results <- future_map(pending_files, function(pop_file) {
   tryCatch(
     {
       process_year(pop_file, adm2_geojson, geo_centers, output_dir, chunk_size)
+      # terra holds each year's derived rasters as temp files until the session
+      # ends, so a full 47-year run accumulates them and exhausts the disk part
+      # way through. Release them here to cap scratch at one year's worth.
+      gc()
+      terra::tmpFiles(remove = TRUE)
       list(year = year, ok = TRUE, error = NULL)
     },
     error = function(e) {
