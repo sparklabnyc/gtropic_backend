@@ -1,0 +1,408 @@
+{
+  "codebook_version": "1.0.0",
+  "format": "json",
+  "created_for": "G-TROPIC",
+  "read_in_r": "jsonlite::fromJSON('metadata/codebook.json', simplifyVector = FALSE)",
+  "notes": [
+    "All yearly parquet files are gzip-compressed parquet files named YYYY.parquet.",
+    "ADM2_ID is the stable join key across all tables and corresponds to geoBoundaries shapeID.",
+    "Local dates and datetimes use each ADM2 population-weighted centroid timezone when available; missing or invalid timezones may fall back to UTC in pipeline steps that require local time.",
+    "Rows are emitted only for observed or computed records in each table. For example, wind zero_pairs stores ADM2-storm pairs with zero wind exposure separately from nonzero wind exposures."
+  ],
+  "raw_sources": {
+    "ghsl_population": {
+      "name": "GHS-POP, Global Human Settlement Layer population grids",
+      "provider": "European Commission Joint Research Centre",
+      "version_or_release": "GHS_POP_GLOBE_R2023A, 30 arc-second, WGS84, V1-0",
+      "url_template": "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E{year}_GLOBE_R2023A_4326_30ss/V1-0/GHS_POP_E{year}_GLOBE_R2023A_4326_30ss_V1_0.zip",
+      "pipeline_reference": "src/00_helpers/ghsl_pop.sh; src/01_helpers/a_interpolate_pop_rasters.R; src/01_helpers/b_process_pop_data_by_adm2.R; src/01_helpers/c_calc_pop_centroids.R"
+    },
+    "geoboundaries_adm2": {
+      "name": "geoBoundaries CGAZ ADM2 boundaries",
+      "provider": "William & Mary geoLab geoBoundaries",
+      "url": "https://github.com/wmgeolab/geoBoundaries/raw/main/releaseData/CGAZ/geoBoundariesCGAZ_ADM2.geojson",
+      "pipeline_reference": "src/00_download_raw_data.sh; src/01_helpers/b_process_pop_data_by_adm2.R; src/01_helpers/c_calc_pop_centroids.R"
+    },
+    "who_regions": {
+      "name": "World regions according to WHO",
+      "provider": "Our World in Data grapher",
+      "url": "https://ourworldindata.org/grapher/who-regions.csv?v=1&csvType=full&useColumnShortNames=false",
+      "pipeline_reference": "src/00_download_raw_data.sh; src/01_helpers/c_calc_pop_centroids.R"
+    },
+    "timezonefinder": {
+      "name": "timezonefinder IANA timezone lookup",
+      "provider": "timezonefinder Python package",
+      "pipeline_reference": "src/01_helpers/d_append_timezones.py"
+    },
+    "ibtracs": {
+      "name": "International Best Track Archive for Climate Stewardship (IBTrACS)",
+      "provider": "NOAA National Centers for Environmental Information",
+      "version_or_release": "v04r01, CSV access file ibtracs.since1980.list.v04r01.csv",
+      "url": "https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.since1980.list.v04r01.csv",
+      "pipeline_reference": "src/00_helpers/ibtracs.sh; src/02_helpers/a_gen_best_track_data.R; src/02_helpers/b_gen_wind_radii_data.R; src/02_helpers/c_finalize_wind_data.py"
+    },
+    "stormwindmodel": {
+      "name": "stormwindmodel parametric wind model",
+      "provider": "geanders/stormwindmodel R package",
+      "pipeline_reference": "src/02_helpers/a_gen_best_track_data.R; .stormwindmodel_sha"
+    },
+    "groundsource_flood": {
+      "name": "Groundsource flood polygons",
+      "provider": "Groundsource dataset on Zenodo",
+      "url": "https://zenodo.org/records/18647054/files/groundsource_2026.parquet",
+      "pipeline_reference": "src/00_download_raw_data.sh; src/03_process_flood_data.py"
+    },
+    "era5_land_precip": {
+      "name": "ERA5-Land total precipitation",
+      "provider": "Copernicus Climate Data Store",
+      "dataset": "reanalysis-era5-land",
+      "variable": "total_precipitation",
+      "pipeline_reference": "src/04_helpers/e_download_precip_data.py; src/04_helpers/f_extract_precip_by_adm2.R; src/04_helpers/g_gen_hourly_precip_data_per_year.R; src/04_helpers/h_finalize_precip_data.py"
+    }
+  },
+  "datasets": [
+    {
+      "id": "adm2_metadata",
+      "path_pattern": "metadata/adm2.parquet",
+      "file_type": "parquet",
+      "grain": "one row per ADM2 administrative unit",
+      "years_available": null,
+      "description": "ADM2 lookup table for administrative names, country or territory grouping, and WHO regional metadata.",
+      "primary_key": ["ADM2_ID"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and is the join key across G-TROPIC tables.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "ADM2_NAME",
+          "type": "string",
+          "unit": null,
+          "description": "ADM2 administrative unit name from geoBoundaries.",
+          "raw_provenance": ["geoboundaries_adm2.shapeName"]
+        },
+        {
+          "name": "ADM2_GROUP",
+          "type": "string",
+          "unit": null,
+          "description": "Country or territory grouping code for the ADM2 unit, generally an ISO-like three-character code from geoBoundaries shapeGroup.",
+          "raw_provenance": ["geoboundaries_adm2.shapeGroup"]
+        },
+        {
+          "name": "WHO_ENTITY",
+          "type": "string",
+          "unit": null,
+          "description": "Country or territory entity name joined from the WHO regions lookup, with explicit pipeline corrections for selected entities.",
+          "raw_provenance": ["who_regions.Entity", "geoboundaries_adm2.shapeGroup"]
+        },
+        {
+          "name": "WHO_REGION",
+          "type": "string",
+          "unit": null,
+          "description": "World Health Organization region for the ADM2 unit's country or territory, with explicit pipeline corrections for selected entities.",
+          "raw_provenance": ["who_regions.World regions according to WHO", "geoboundaries_adm2.shapeGroup"]
+        }
+      ]
+    },
+    {
+      "id": "population",
+      "path_pattern": "01_pop/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per ADM2 administrative unit per year",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "Annual ADM2 population totals, population-weighted centroids, and centroid timezone assignments.",
+      "primary_key": ["ADM2_ID"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "Unique ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "POP",
+          "type": "double",
+          "unit": "persons",
+          "description": "Estimated total population within the ADM2 boundary for the file year. Values are area-weighted exact sums of GHSL population raster cells after yearly raster interpolation between GHSL anchor years where needed.",
+          "raw_provenance": ["ghsl_population raster cell values", "geoboundaries_adm2 geometry"]
+        },
+        {
+          "name": "POP_CENTROID_LON",
+          "type": "double",
+          "unit": "decimal degrees east, WGS84",
+          "description": "Longitude of the ADM2 population-weighted centroid for the file year. For ADM2 units with zero or missing population, the geometry centroid is used as a fallback.",
+          "raw_provenance": ["ghsl_population raster cell values", "geoboundaries_adm2 geometry"]
+        },
+        {
+          "name": "POP_CENTROID_LAT",
+          "type": "double",
+          "unit": "decimal degrees north, WGS84",
+          "description": "Latitude of the ADM2 population-weighted centroid for the file year. For ADM2 units with zero or missing population, the geometry centroid is used as a fallback.",
+          "raw_provenance": ["ghsl_population raster cell values", "geoboundaries_adm2 geometry"]
+        },
+        {
+          "name": "TIMEZONE",
+          "type": "string",
+          "unit": "IANA timezone name",
+          "description": "IANA timezone assigned at the ADM2 population-weighted centroid, such as Asia/Kabul. Used to convert UTC storm and precipitation times to local dates and datetimes.",
+          "raw_provenance": ["timezonefinder lookup", "POP_CENTROID_LON", "POP_CENTROID_LAT"]
+        }
+      ]
+    },
+    {
+      "id": "wind_exposures",
+      "path_pattern": "02_wind/exposures/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per ADM2-storm pair with nonzero best-track or wind-radii wind exposure",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "Nonzero ADM2 tropical cyclone wind exposure metrics from a parametric best-track wind model and complementary IBTrACS wind-radii bands.",
+      "primary_key": ["ADM2_ID", "STORM_ID"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "STORM_ID",
+          "type": "string",
+          "unit": null,
+          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "raw_provenance": ["ibtracs.SID"]
+        },
+        {
+          "name": "LOCAL_DATETIME_STORM_CLOSEST",
+          "type": "string",
+          "unit": "ISO 8601 local datetime with UTC offset",
+          "description": "Local datetime when the interpolated storm track was closest to the ADM2 population-weighted centroid. Converted from UTC using the ADM2 TIMEZONE.",
+          "raw_provenance": ["ibtracs.ISO_TIME", "ibtracs.USA_LAT", "ibtracs.USA_LON", "population.TIMEZONE"]
+        },
+        {
+          "name": "LOCAL_DATETIME_MAX_WIND",
+          "type": "string",
+          "unit": "ISO 8601 local datetime with UTC offset",
+          "description": "Local datetime of maximum modeled best-track wind at the ADM2 population-weighted centroid. May be missing when only wind-radii exposure is available.",
+          "raw_provenance": ["ibtracs.ISO_TIME", "ibtracs.USA_LAT", "ibtracs.USA_LON", "ibtracs.USA_WIND", "stormwindmodel", "population.TIMEZONE"]
+        },
+        {
+          "name": "STORM_DIST_KM",
+          "type": "double",
+          "unit": "kilometers",
+          "description": "Minimum great-circle distance between the ADM2 population-weighted centroid and the interpolated storm track.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "population.POP_CENTROID_LAT", "population.POP_CENTROID_LON"]
+        },
+        {
+          "name": "VMAX_SUST_MS",
+          "type": "double",
+          "unit": "meters per second",
+          "description": "Maximum modeled sustained wind speed at the ADM2 population-weighted centroid from the stormwindmodel best-track calculation.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "ibtracs.USA_WIND", "stormwindmodel"]
+        },
+        {
+          "name": "SUST_DUR_MINUTES",
+          "type": "double",
+          "unit": "minutes",
+          "description": "Duration of modeled sustained wind exposure from the stormwindmodel best-track calculation.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "ibtracs.USA_WIND", "stormwindmodel"]
+        },
+        {
+          "name": "VMAX_GUST_MS",
+          "type": "double",
+          "unit": "meters per second",
+          "description": "Maximum modeled gust wind speed at the ADM2 population-weighted centroid from the stormwindmodel best-track calculation.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "ibtracs.USA_WIND", "stormwindmodel"]
+        },
+        {
+          "name": "GUST_DUR_MINUTES",
+          "type": "double",
+          "unit": "minutes",
+          "description": "Duration of modeled gust wind exposure from the stormwindmodel best-track calculation.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "ibtracs.USA_WIND", "stormwindmodel"]
+        },
+        {
+          "name": "WIND_RADII_VMAX_SUST_MS",
+          "type": "double",
+          "unit": "meters per second",
+          "description": "Peak sustained wind band from reported IBTrACS wind radii at the ADM2 population-weighted centroid. Values are derived from 34, 50, and 64 knot quadrant radii and converted from knots to meters per second. Missing values mean no wind-radii-derived exposure was available for the pair.",
+          "raw_provenance": ["ibtracs.USA_R34_*", "ibtracs.USA_R50_*", "ibtracs.USA_R64_*", "ibtracs.USA_LAT", "ibtracs.USA_LON"]
+        },
+        {
+          "name": "WIND_RADII_SUST_DUR_MINUTES",
+          "type": "double",
+          "unit": "minutes",
+          "description": "Duration spent inside the reported 34-knot wind-radius envelope, calculated on 15-minute interpolated storm steps. Missing values mean no wind-radii-derived exposure was available for the pair.",
+          "raw_provenance": ["ibtracs.USA_R34_*", "ibtracs.USA_LAT", "ibtracs.USA_LON"]
+        }
+      ]
+    },
+    {
+      "id": "wind_storm_metadata",
+      "path_pattern": "02_wind/storm_metadata/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per storm observed in the yearly wind input data",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "Storm names and ATCF identifiers for wind tables.",
+      "primary_key": ["STORM_ID"],
+      "columns": [
+        {
+          "name": "STORM_ID",
+          "type": "string",
+          "unit": null,
+          "description": "IBTrACS storm identifier SID. Join to wind_exposures.STORM_ID and wind_zero_pairs.STORM_ID.",
+          "raw_provenance": ["ibtracs.SID"]
+        },
+        {
+          "name": "STORM_NAME",
+          "type": "string",
+          "unit": null,
+          "description": "Human-readable storm name generated from IBTrACS NAME and SEASON, for example Melissa-2025.",
+          "raw_provenance": ["ibtracs.NAME", "ibtracs.SEASON"]
+        },
+        {
+          "name": "USA_ATCF_ID",
+          "type": "string",
+          "unit": null,
+          "description": "ATCF identifier reported in IBTrACS USA_ATCF_ID.",
+          "raw_provenance": ["ibtracs.USA_ATCF_ID"]
+        }
+      ]
+    },
+    {
+      "id": "wind_zero_pairs",
+      "path_pattern": "02_wind/zero_pairs/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per ADM2-storm pair with zero best-track and zero wind-radii wind exposure",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "ADM2-storm pairs evaluated by the wind pipeline where all wind exposure metrics were zero. Kept separately to reduce the size of the nonzero wind exposure table while preserving explicit zeroes.",
+      "primary_key": ["ADM2_ID", "STORM_ID"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "STORM_ID",
+          "type": "string",
+          "unit": null,
+          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "raw_provenance": ["ibtracs.SID"]
+        },
+        {
+          "name": "LOCAL_DATETIME_STORM_CLOSEST",
+          "type": "string",
+          "unit": "ISO 8601 local datetime with UTC offset",
+          "description": "Local datetime when the interpolated storm track was closest to the ADM2 population-weighted centroid. Converted from UTC using the ADM2 TIMEZONE.",
+          "raw_provenance": ["ibtracs.ISO_TIME", "ibtracs.USA_LAT", "ibtracs.USA_LON", "population.TIMEZONE"]
+        },
+        {
+          "name": "STORM_DIST_KM",
+          "type": "double",
+          "unit": "kilometers",
+          "description": "Minimum great-circle distance between the ADM2 population-weighted centroid and the interpolated storm track.",
+          "raw_provenance": ["ibtracs.USA_LAT", "ibtracs.USA_LON", "population.POP_CENTROID_LAT", "population.POP_CENTROID_LON"]
+        }
+      ]
+    },
+    {
+      "id": "flood",
+      "path_pattern": "03_flood/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per intersecting ADM2-flood event pair",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "Flood exposure metrics by ADM2 and flood event. Flood events are assigned to the year of their start date and retained as whole events even if the end date spills into the next year.",
+      "primary_key": ["ADM2_ID", "FLOOD_ID"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "FLOOD_ID",
+          "type": "string",
+          "unit": null,
+          "description": "Unique flood event identifier from the Groundsource flood data.",
+          "raw_provenance": ["groundsource_flood.uuid"]
+        },
+        {
+          "name": "FLOOD_START_DATE",
+          "type": "string",
+          "unit": "calendar date, YYYY-MM-DD",
+          "description": "Flood event start date. The yearly file is keyed by this date's year.",
+          "raw_provenance": ["groundsource_flood.start_date"]
+        },
+        {
+          "name": "FLOOD_END_DATE",
+          "type": "string",
+          "unit": "calendar date, YYYY-MM-DD",
+          "description": "Flood event end date.",
+          "raw_provenance": ["groundsource_flood.end_date"]
+        },
+        {
+          "name": "PROP_FLOODED_AREA",
+          "type": "double",
+          "unit": "proportion, 0-1",
+          "description": "Proportion of ADM2 land area intersected by the flood polygon. Areas are calculated after reprojection to a global equal-area CRS.",
+          "raw_provenance": ["groundsource_flood.geometry", "geoboundaries_adm2.geometry"]
+        },
+        {
+          "name": "PROP_FLOODED_POP",
+          "type": "double",
+          "unit": "proportion, 0-1",
+          "description": "Estimated proportion of the ADM2 population inside the flood polygon. Numerator is an area-weighted exact extraction of the yearly interpolated GHSL population raster over the flood-ADM2 intersection; denominator is population.POP for the ADM2 and year.",
+          "raw_provenance": ["groundsource_flood.geometry", "geoboundaries_adm2.geometry", "ghsl_population raster cell values", "population.POP"]
+        },
+        {
+          "name": "FLOODED_POP_CENTROID",
+          "type": "boolean",
+          "unit": null,
+          "description": "TRUE if the ADM2 population-weighted centroid falls within the flood polygon; FALSE otherwise.",
+          "raw_provenance": ["groundsource_flood.geometry", "population.POP_CENTROID_LON", "population.POP_CENTROID_LAT"]
+        }
+      ]
+    },
+    {
+      "id": "precipitation",
+      "path_pattern": "04_precip/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per ADM2 local calendar date",
+      "years_available": {"min": 1980, "max": 2026, "count": 47},
+      "description": "Daily local-date precipitation totals by ADM2 from ERA5-Land total precipitation, de-accumulated to hourly values, area-weighted to ADM2 polygons, converted to millimeters, and summed by local date.",
+      "primary_key": ["ADM2_ID", "LOCAL_DATE"],
+      "columns": [
+        {
+          "name": "ADM2_ID",
+          "type": "string",
+          "unit": null,
+          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "raw_provenance": ["geoboundaries_adm2.shapeID"]
+        },
+        {
+          "name": "LOCAL_DATE",
+          "type": "date",
+          "unit": "calendar date in ADM2 local timezone",
+          "description": "Local calendar date after converting hourly UTC ERA5-Land timestamps to the ADM2 TIMEZONE. In parquet this may read as an R Date or Python date depending on reader settings.",
+          "raw_provenance": ["era5_land_precip valid_time", "population.TIMEZONE"]
+        },
+        {
+          "name": "PRECIP_MM",
+          "type": "double",
+          "unit": "millimeters per local day",
+          "description": "Daily precipitation total for the ADM2 local date. ERA5-Land total_precipitation is de-accumulated from hourly forecast-cycle accumulations, area-weighted to ADM2 polygons, converted from meters to millimeters, and summed over local-day hours. Hours with no valid ERA5-Land land-cell coverage are treated as 0 mm by the finalization step.",
+          "raw_provenance": ["era5_land_precip.total_precipitation", "geoboundaries_adm2.geometry", "population.TIMEZONE"]
+        }
+      ]
+    }
+  ]
+}

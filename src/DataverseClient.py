@@ -24,6 +24,7 @@ inter-attempt delay and the per-call timeout are doubled on each retry.
 
 import json
 import logging
+import mimetypes
 import time
 import tempfile
 import requests
@@ -32,6 +33,10 @@ from typing import Any, Callable, Optional
 
 from files_differ import files_differ
 from utils import ROOT_DIR, get_current_year, read_json
+
+
+DEFAULT_LICENSE_NAME = "CC0 1.0"
+DEFAULT_LICENSE_URI = "http://creativecommons.org/publicdomain/zero/1.0"
 
 
 class DataverseClient:
@@ -65,6 +70,9 @@ class DataverseClient:
     retry_delay : float
         Initial delay in seconds between retries; doubles on each attempt
         alongside the timeout (default: 15.0).
+    ensure_current_year : bool
+        If True (default), guarantee that the current-year DOI exists during
+        initialization. Set False for read-only planning/dry-run operations.
     """
 
     def __init__(
@@ -74,6 +82,7 @@ class DataverseClient:
         default_timeout: float = 30.0,
         retries: int = 3,
         retry_delay: float = 15.0,
+        ensure_current_year: bool = True,
     ) -> None:
         config = read_json(
             file_path=Path(config_path),
@@ -114,8 +123,9 @@ class DataverseClient:
         for _title, doi in self.doi_map.items():
             self._files_cache[doi] = self._with_retry(self._load_doi_files, doi)
 
-        # Ensure the current year has a DOI, creating one if needed
-        self.ensure_current_year_doi()
+        # Ensure the current year has a DOI, creating one if needed.
+        if ensure_current_year:
+            self.ensure_current_year_doi()
 
     # ── Public interface ───────────────────────────────────────────────────────
 
@@ -170,7 +180,31 @@ class DataverseClient:
         str
             The persistent DOI (existing or newly created) for this year.
         """
-        year = get_current_year()
+        return self.ensure_year_doi(get_current_year(), timeout=timeout)
+
+    def ensure_year_doi(self, year: str, timeout: Optional[float] = None) -> str:
+        """
+        Guarantee that a dataset DOI exists for a specific calendar year.
+
+        If one already exists in the registry, this is a fast no-op. Otherwise
+        a new draft dataset is created, the DOI registry and file cache are
+        updated, and the new DOI is returned.
+
+        Parameters
+        ----------
+        year : str
+            4-digit year string for the dataset to ensure.
+        timeout : float, optional
+
+        Returns
+        -------
+        str
+            The persistent DOI (existing or newly created) for this year.
+        """
+        year = str(year)
+        if len(year) != 4 or not year.isdigit():
+            raise ValueError(f"Expected a 4-digit year, got {year!r}")
+
         existing = self.get_year_doi(year)
         if existing:
             logging.info("DOI already exists for %s: %s", year, existing)
@@ -205,7 +239,7 @@ class DataverseClient:
         categories: Optional[list[str]] = None,
         restrict: bool = False,
         publish_after: bool = False,
-        publish_type: str = "updateMinorVersion",
+        publish_type: str = "major",
         timeout: Optional[float] = None,
     ) -> dict:
         """
@@ -240,8 +274,16 @@ class DataverseClient:
             several file updates before a single publish call. Has no effect
             when publish_enabled is False.
         publish_type : str
-            "updateMinorVersion" (default) or "major". Only used when
-            publish_after=True and publish_enabled=True.
+            Must be one of "major" (default), "minor", or "updatecurrent".
+            Only used when publish_after=True and publish_enabled=True.
+            "major" increments the major version (1.1 → 2.0). In Harvard
+            Dataverse, any change to the physical file contents requires
+            a major version update. "minor" increments the minor version
+            (1.0 → 1.1). You can only use the "minor" parameter if your
+            changes were strictly limited to metadata. "updatecurrent"
+            keeps same version (1.0 → 1.0), and pushes metadata changes.
+            The "updatecurrent" option is restricted to superusers.
+
         timeout : float, optional
             Per-request timeout override; defaults to self.default_timeout.
 
@@ -264,10 +306,10 @@ class DataverseClient:
 
         if lookup_key not in existing_files:
             # ── Brand-new file ────────────────────────────────────────────────
-            self._with_retry(
-                self._upload_new_file,
+            uploaded_info = self._upload_new_file_with_reconciliation(
                 doi,
                 local_path,
+                lookup_key,
                 description,
                 directory_label,
                 categories,
@@ -275,7 +317,9 @@ class DataverseClient:
                 timeout=timeout,
             )
             action = "uploaded"
-            file_id = None
+            file_id = (
+                uploaded_info["dataFile"]["id"] if uploaded_info is not None else None
+            )
             logging.info("Uploaded new file '%s' → %s", lookup_key, doi)
 
         else:
@@ -298,14 +342,15 @@ class DataverseClient:
 
             # Content has changed, therefore replace
             file_id = existing_info["dataFile"]["id"]
-            self._with_retry(
-                self._replace_existing_file,
+            self._replace_existing_file_with_reconciliation(
+                doi,
                 file_id,
                 local_path,
                 description,
                 directory_label,
                 categories,
                 restrict,
+                lookup_key=lookup_key,
                 timeout=timeout,
             )
             action = "replaced"
@@ -327,10 +372,114 @@ class DataverseClient:
             "file_id": file_id,
         }
 
+    def plan_file_to_doi(
+        self,
+        doi: str,
+        local_path: str | Path,
+        directory_label: str = "",
+        timeout: Optional[float] = None,
+    ) -> dict:
+        """Return the action that push_file_to_doi() would take, without mutation."""
+        local_path = Path(local_path)
+        lookup_key = self._file_key(directory_label, local_path.name)
+
+        if doi not in self._files_cache:
+            self._files_cache[doi] = self._with_retry(
+                self._load_doi_files, doi, timeout=timeout
+            )
+
+        existing_info = self._files_cache[doi].get(lookup_key)
+        if existing_info is None:
+            return {
+                "action": "uploaded",
+                "filename": lookup_key,
+                "doi": doi,
+                "file_id": None,
+            }
+
+        action = (
+            "replaced"
+            if self._remote_file_differs(existing_info, local_path, timeout)
+            else "skipped"
+        )
+        return {
+            "action": action,
+            "filename": lookup_key,
+            "doi": doi,
+            "file_id": existing_info["dataFile"]["id"],
+        }
+
+    def plan_stale_remote_files(
+        self,
+        doi: str,
+        local_keys: set[str],
+        delete: bool = False,
+        timeout: Optional[float] = None,
+    ) -> list[dict]:
+        """Return remote files with no local counterpart, without mutation."""
+        if doi not in self._files_cache:
+            self._files_cache[doi] = self._with_retry(
+                self._load_doi_files, doi, timeout=timeout
+            )
+
+        action = "delete" if delete else "stale"
+        return [
+            {
+                "action": action,
+                "filename": key,
+                "doi": doi,
+                "file_id": info["dataFile"]["id"],
+            }
+            for key, info in sorted(self._files_cache[doi].items())
+            if key not in local_keys
+        ]
+
+    def delete_file_from_doi(
+        self,
+        doi: str,
+        remote_path: str,
+        timeout: Optional[float] = None,
+    ) -> dict:
+        """Delete a remote Dataverse file by dataset DOI and relative path."""
+        if doi not in self._files_cache:
+            self._files_cache[doi] = self._with_retry(
+                self._load_doi_files, doi, timeout=timeout
+            )
+
+        existing_info = self._files_cache[doi].get(remote_path)
+        if existing_info is None:
+            logging.info(
+                "Remote file '%s' is already absent from %s.", remote_path, doi
+            )
+            return {
+                "action": "skipped",
+                "filename": remote_path,
+                "doi": doi,
+                "file_id": None,
+            }
+
+        file_id = existing_info["dataFile"]["id"]
+        self._with_retry(self._delete_file, file_id, timeout=timeout)
+        self._files_cache[doi] = self._with_retry(
+            self._load_doi_files, doi, timeout=timeout
+        )
+        logging.info(
+            "Deleted remote file '%s' (file_id=%s) from %s",
+            remote_path,
+            file_id,
+            doi,
+        )
+        return {
+            "action": "deleted",
+            "filename": remote_path,
+            "doi": doi,
+            "file_id": file_id,
+        }
+
     def publish_dataset(
         self,
         doi: str,
-        release_type: str = "updateMinorVersion",
+        release_type: str = "major",
         timeout: Optional[float] = None,
     ) -> None:
         """
@@ -344,8 +493,13 @@ class DataverseClient:
         ----------
         doi : str
         release_type : str
-            "updateMinorVersion" - increment minor version (1.0 → 1.1).
-            "major"             - increment major version (1.1 → 2.0).
+            "major" - increment major version (1.1 → 2.0). In Harvard Dataverse,
+            any change to the physical file contents requires a major
+            version update.
+            "minor" - increment minor version (1.0 → 1.1). You can only use the
+            minor parameter if your changes were strictly limited to metadata.
+            "updatecurrent" - Keeps same version (1.0 → 1.0), pushes metadata
+            changes. Option restricted to superusers.
         timeout : float, optional
         """
         if not self.publish_enabled:
@@ -356,6 +510,275 @@ class DataverseClient:
             )
             return
         self._with_retry(self._publish_dataset, doi, release_type, timeout=timeout)
+
+    def has_draft_version(self, doi: str, timeout: Optional[float] = None) -> bool:
+        """Return True if the dataset currently has an unpublished draft."""
+        return self._with_retry(self._has_draft_version, doi, timeout=timeout)
+
+    def deaccession_dataset(
+        self,
+        doi: str,
+        reason: str,
+        timeout: Optional[float] = None,
+    ) -> None:
+        """
+        Deaccession all published versions of a dataset.
+
+        Parameters
+        ----------
+        doi : str
+            Persistent identifier of the dataset to deaccession.
+        reason : str
+            Reason string required by Dataverse.
+        timeout : float, optional
+        """
+        self._with_retry(self._deaccession_dataset, doi, reason, timeout=timeout)
+
+    def _upload_new_file_with_reconciliation(
+        self,
+        doi: str,
+        local_path: Path,
+        lookup_key: str,
+        description: str,
+        directory_label: str,
+        categories: list[str],
+        restrict: bool,
+        timeout: Optional[float] = None,
+    ) -> Optional[dict]:
+        """Upload a new file without blindly retrying non-idempotent POSTs.
+
+        Dataverse may accept an upload but the client can still see a read
+        timeout before the response arrives. Retrying that POST creates a second
+        file with an auto-renamed label like ``1985-1.parquet``. After each
+        failed upload attempt, refresh the file listing and verify whether the
+        intended Dataverse path appeared. If it does not appear, retry the
+        upload POST with exponential backoff after the reconciliation window.
+        """
+        current_timeout = timeout if timeout is not None else self.default_timeout
+        wait = self._retry_delay
+
+        last_exc: Optional[Exception] = None
+        for attempt in range(1 + self._retries):
+            try:
+                self._upload_new_file(
+                    doi,
+                    local_path,
+                    description,
+                    directory_label,
+                    categories,
+                    restrict,
+                    timeout=current_timeout,
+                )
+                self._files_cache[doi] = self._with_retry(
+                    self._load_doi_files, doi, timeout=current_timeout
+                )
+                return self._files_cache[doi].get(lookup_key)
+            except Exception as exc:
+                if not self._is_timeout_exception(exc):
+                    raise
+                last_exc = exc
+                status, uploaded_info = self._reconcile_after_upload_failure(
+                    doi,
+                    lookup_key,
+                    local_path,
+                    timeout=current_timeout,
+                )
+                if status == "same" and uploaded_info is not None:
+                    logging.info(
+                        "Upload of '%s' appears to have succeeded after a failed "
+                        "response; not retrying POST.",
+                        lookup_key,
+                    )
+                    return uploaded_info
+                if status == "different" and uploaded_info is not None:
+                    file_id = uploaded_info["dataFile"]["id"]
+                    logging.warning(
+                        "Remote file '%s' appeared after a failed upload response "
+                        "but differs from disk; replacing file_id=%s.",
+                        lookup_key,
+                        file_id,
+                    )
+                    return self._replace_existing_file_with_reconciliation(
+                        doi,
+                        file_id,
+                        local_path,
+                        description,
+                        directory_label,
+                        categories,
+                        restrict,
+                        lookup_key=lookup_key,
+                        timeout=current_timeout,
+                    )
+
+                if attempt < self._retries:
+                    next_timeout = current_timeout * 2
+                    logging.warning(
+                        "Upload attempt %d/%d failed (%s). "
+                        "Retrying in %.0fs (next timeout: %.0fs)...",
+                        attempt + 1,
+                        self._retries,
+                        exc,
+                        wait,
+                        next_timeout,
+                    )
+                    time.sleep(wait)
+                    wait *= 2
+                    current_timeout = next_timeout
+                    continue
+
+        raise RuntimeError(
+            f"Upload of '{lookup_key}' failed after {self._retries + 1} attempts."
+        ) from last_exc
+
+    def _reconcile_after_upload_failure(
+        self,
+        doi: str,
+        lookup_key: str,
+        local_path: Path,
+        timeout: float,
+    ) -> tuple[str, Optional[dict]]:
+        """Return whether a failed mutation is visible, changed, or missing."""
+        poll_wait = self._retry_delay
+        checks = self._retries + 1
+
+        for check in range(checks):
+            remote_files = self._with_retry(self._load_doi_files, doi, timeout=timeout)
+            self._files_cache[doi] = remote_files
+
+            uploaded_info = remote_files.get(lookup_key)
+            if uploaded_info is not None:
+                if self._remote_file_differs(uploaded_info, local_path, timeout):
+                    return "different", uploaded_info
+                return "same", uploaded_info
+
+            if check < checks - 1:
+                logging.info(
+                    "'%s' not visible on Dataverse yet; checking again in %.0fs.",
+                    lookup_key,
+                    poll_wait,
+                )
+                time.sleep(poll_wait)
+                poll_wait *= 2
+
+        return "missing", None
+
+    def _replace_existing_file_with_reconciliation(
+        self,
+        doi: str,
+        file_id: int,
+        local_path: Path,
+        description: str,
+        directory_label: str,
+        categories: list[str],
+        restrict: bool,
+        lookup_key: str,
+        timeout: Optional[float] = None,
+    ) -> Optional[dict]:
+        """Replace an existing file and reconcile a timeout before retrying."""
+        current_timeout = timeout if timeout is not None else self.default_timeout
+        wait = self._retry_delay
+        last_exc: Optional[Exception] = None
+
+        for attempt in range(1 + self._retries):
+            try:
+                self._replace_existing_file(
+                    file_id,
+                    local_path,
+                    description,
+                    directory_label,
+                    categories,
+                    restrict,
+                    timeout=current_timeout,
+                )
+                self._files_cache[doi] = self._with_retry(
+                    self._load_doi_files, doi, timeout=current_timeout
+                )
+                return self._files_cache[doi].get(lookup_key)
+            except Exception as exc:
+                if not self._is_timeout_exception(exc):
+                    raise
+                last_exc = exc
+                status, remote_info = self._reconcile_after_upload_failure(
+                    doi,
+                    lookup_key,
+                    local_path,
+                    timeout=current_timeout,
+                )
+                if status == "same" and remote_info is not None:
+                    logging.info(
+                        "Replace of '%s' appears to have succeeded after a failed "
+                        "response; not retrying POST.",
+                        lookup_key,
+                    )
+                    return remote_info
+
+                if attempt < self._retries:
+                    next_timeout = current_timeout * 2
+                    logging.warning(
+                        "Replace attempt %d/%d failed (%s). "
+                        "Retrying in %.0fs (next timeout: %.0fs)...",
+                        attempt + 1,
+                        self._retries,
+                        exc,
+                        wait,
+                        next_timeout,
+                    )
+                    time.sleep(wait)
+                    wait *= 2
+                    current_timeout = next_timeout
+                    continue
+
+        raise RuntimeError(
+            f"Replace of '{lookup_key}' failed after {self._retries + 1} attempts."
+        ) from last_exc
+
+    def _is_timeout_exception(self, exc: Exception) -> bool:
+        """Return True when an exception chain contains a timeout condition."""
+        timeout_types = (TimeoutError, requests.Timeout)
+        stack: list[BaseException] = [exc]
+        seen: set[int] = set()
+
+        while stack:
+            current = stack.pop()
+            current_id = id(current)
+            if current_id in seen:
+                continue
+            seen.add(current_id)
+
+            if isinstance(current, timeout_types):
+                return True
+
+            args = getattr(current, "args", ())
+            for arg in args:
+                if isinstance(arg, BaseException):
+                    stack.append(arg)
+
+            cause = getattr(current, "__cause__", None)
+            if cause is not None:
+                stack.append(cause)
+
+            context = getattr(current, "__context__", None)
+            if context is not None:
+                stack.append(context)
+
+        return False
+
+    def _remote_file_differs(
+        self,
+        file_info: dict,
+        local_path: Path,
+        timeout: float,
+    ) -> bool:
+        """Return True if a reconciled remote path is not this local file."""
+        cached_local = self._with_retry(
+            self._fetch_file_for_comparison,
+            file_info,
+            timeout=timeout,
+        )
+        try:
+            return files_differ(cached_local, local_path)
+        finally:
+            cached_local.unlink(missing_ok=True)
 
     def year_end_transition(
         self,
@@ -492,6 +915,15 @@ class DataverseClient:
             url, headers=headers, json=payload, timeout=timeout, **kwargs
         )
 
+    def _put_json(
+        self, url: str, timeout: float, payload: dict, **kwargs: Any
+    ) -> requests.Response:
+        """Authenticated PUT request with a JSON body."""
+        headers = {**self._headers, "Content-Type": "application/json"}
+        return requests.put(
+            url, headers=headers, json=payload, timeout=timeout, **kwargs
+        )
+
     def _post_multipart(
         self,
         url: str,
@@ -509,6 +941,10 @@ class DataverseClient:
             timeout=timeout,
             **kwargs,
         )
+
+    def _delete(self, url: str, timeout: float, **kwargs: Any) -> requests.Response:
+        """Authenticated DELETE request."""
+        return requests.delete(url, headers=self._headers, timeout=timeout, **kwargs)
 
     # ── Private: data-layer operations ────────────────────────────────────────
 
@@ -560,24 +996,37 @@ class DataverseClient:
         """
         Fetch the file listing for a single DOI from the server.
 
-        Calls GET /api/datasets/:persistentId/versions/:latest/files.
+        Calls GET /api/datasets/:persistentId/versions/:latest/files and, when
+        present, GET /api/datasets/:persistentId/versions/:draft/files. Draft
+        entries take precedence so unpublished uploads are treated as existing.
 
         Returns
         -------
         dict
             { relative_path → file-info dict }
         """
-        url = f"{self.base_url}/api/datasets/:persistentId/versions/:latest/files"
+        files = self._load_doi_files_for_version(doi, ":latest", timeout)
+        files.update(self._load_doi_files_for_version(doi, ":draft", timeout))
+        return files
+
+    def _load_doi_files_for_version(
+        self, doi: str, version: str, timeout: float
+    ) -> dict[str, dict]:
+        """Fetch the file listing for one Dataverse dataset version."""
+        url = f"{self.base_url}/api/datasets/:persistentId/versions/{version}/files"
         resp = self._get(url, timeout=timeout, params={"persistentId": doi})
+        if version == ":draft" and resp.status_code == 404:
+            return {}
         if resp.status_code != 200:
             logging.error(
-                "Could not fetch files for %s (HTTP %d): %s",
+                "Could not fetch %s files for %s (HTTP %d): %s",
+                version,
                 doi,
                 resp.status_code,
                 resp.text,
             )
             raise RuntimeError(
-                f"Could not fetch files for {doi} "
+                f"Could not fetch {version} files for {doi} "
                 f"(HTTP {resp.status_code}): {resp.text}"
             )
         files: dict[str, dict] = {}
@@ -588,6 +1037,25 @@ class DataverseClient:
             key = self._file_key(item.get("directoryLabel", ""), fname)
             files[key] = item
         return files
+
+    def _has_draft_version(self, doi: str, timeout: float) -> bool:
+        """Check whether Dataverse reports a draft version for this DOI."""
+        url = f"{self.base_url}/api/datasets/:persistentId/versions/:draft"
+        resp = self._get(url, timeout=timeout, params={"persistentId": doi})
+        if resp.status_code == 200:
+            return True
+        if resp.status_code == 404:
+            return False
+        logging.error(
+            "Could not check draft version for %s (HTTP %d): %s",
+            doi,
+            resp.status_code,
+            resp.text,
+        )
+        raise RuntimeError(
+            f"Could not check draft version for {doi} "
+            f"(HTTP {resp.status_code}): {resp.text}"
+        )
 
     def _create_dataset(self, title: str, description: str, timeout: float) -> str:
         """
@@ -620,6 +1088,46 @@ class DataverseClient:
             )
         return resp.json()["data"]["persistentId"]
 
+    def _get_dataset_id(self, doi: str, timeout: float) -> int:
+        """Resolve a persistent DOI to Dataverse's numeric dataset id."""
+        url = f"{self.base_url}/api/datasets/:persistentId/"
+        resp = self._get(url, timeout=timeout, params={"persistentId": doi})
+        if resp.status_code != 200:
+            logging.error(
+                "Failed to resolve dataset id for %s (HTTP %d): %s",
+                doi,
+                resp.status_code,
+                resp.text,
+            )
+            raise RuntimeError(
+                f"Failed to resolve dataset id for {doi} "
+                f"(HTTP {resp.status_code}): {resp.text}"
+            )
+        return int(resp.json()["data"]["id"])
+
+    def _set_dataset_license(self, doi: str, timeout: float) -> None:
+        """Set the dataset draft license to CC0 Public Domain Dedication."""
+        dataset_id = self._get_dataset_id(doi, timeout)
+        url = f"{self.base_url}/api/datasets/{dataset_id}/license"
+        resp = self._put_json(
+            url,
+            timeout=timeout,
+            payload={"name": DEFAULT_LICENSE_NAME},
+        )
+        if resp.status_code != 200:
+            logging.error(
+                "Failed to set %s license on %s (HTTP %d): %s",
+                DEFAULT_LICENSE_NAME,
+                doi,
+                resp.status_code,
+                resp.text,
+            )
+            raise RuntimeError(
+                f"Failed to set {DEFAULT_LICENSE_NAME} license on {doi} "
+                f"(HTTP {resp.status_code}): {resp.text}"
+            )
+        logging.info("Set %s license on %s.", DEFAULT_LICENSE_NAME, doi)
+
     def _upload_new_file(
         self,
         doi: str,
@@ -651,7 +1159,7 @@ class DataverseClient:
                 url,
                 timeout=timeout,
                 data={"jsonData": metadata},
-                files={"file": (local_path.name, fh)},
+                files={"file": self._multipart_file_tuple(local_path, fh)},
                 params={"persistentId": doi},
             )
         if resp.status_code != 200:
@@ -697,7 +1205,7 @@ class DataverseClient:
                 url,
                 timeout=timeout,
                 data={"jsonData": metadata},
-                files={"file": (local_path.name, fh)},
+                files={"file": self._multipart_file_tuple(local_path, fh)},
             )
         if resp.status_code != 200:
             logging.error(
@@ -738,6 +1246,27 @@ class DataverseClient:
         resp.raise_for_status()
         dest.write_bytes(resp.content)
 
+    def _delete_file(self, file_id: int, timeout: float) -> None:
+        """
+        Delete a Dataverse file by numeric ID.
+
+        Calls DELETE /api/files/{id}. For published datasets, Dataverse records
+        the deletion in the draft version until the dataset is published.
+        """
+        url = f"{self.base_url}/api/files/{file_id}"
+        resp = self._delete(url, timeout=timeout)
+        if resp.status_code not in {200, 202, 204}:
+            logging.error(
+                "Delete of file_id=%s failed (HTTP %d): %s",
+                file_id,
+                resp.status_code,
+                resp.text,
+            )
+            raise RuntimeError(
+                f"Delete of file_id={file_id} failed "
+                f"(HTTP {resp.status_code}): {resp.text}"
+            )
+
     def _publish_dataset(self, doi: str, release_type: str, timeout: float) -> None:
         """
         Publish a dataset version, making it publicly visible.
@@ -745,6 +1274,7 @@ class DataverseClient:
         Calls POST /api/datasets/:persistentId/actions/:publish.
         """
         url = f"{self.base_url}/api/datasets/:persistentId/actions/:publish"
+        self._set_dataset_license(doi, timeout)
         resp = self._post_json(
             url,
             timeout=timeout,
@@ -807,6 +1337,16 @@ class DataverseClient:
         return str(Path(directory_label) / filename)
 
     @staticmethod
+    def _multipart_file_tuple(
+        local_path: Path, file_handle: Any
+    ) -> tuple[str, Any, str]:
+        """Build a requests multipart tuple with an explicit content type."""
+        content_type = mimetypes.guess_type(local_path.name)[0]
+        if content_type is None:
+            content_type = "application/octet-stream"
+        return local_path.name, file_handle, content_type
+
+    @staticmethod
     def _extract_pid(item: dict) -> str:
         """
         Extract a persistent DOI string from a Dataverse contents item.
@@ -861,6 +1401,10 @@ class DataverseClient:
 
         return {
             "datasetVersion": {
+                "license": {
+                    "name": DEFAULT_LICENSE_NAME,
+                    "uri": DEFAULT_LICENSE_URI,
+                },
                 "metadataBlocks": {
                     "citation": {
                         "displayName": "Citation Metadata",
@@ -916,7 +1460,7 @@ class DataverseClient:
                             },
                         ],
                     }
-                }
+                },
             }
         }
 

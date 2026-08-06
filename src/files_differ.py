@@ -78,7 +78,7 @@ def _parquet_differ(old_path: Path, new_path: Path) -> bool:
     new_tbl = pq.read_table(new_path)
     if old_tbl.schema != new_tbl.schema:
         return True
-    sort_keys = old_tbl.schema.names
+    sort_keys = [(name, "ascending") for name in old_tbl.schema.names]
     return not old_tbl.sort_by(sort_keys).equals(new_tbl.sort_by(sort_keys))
 
 

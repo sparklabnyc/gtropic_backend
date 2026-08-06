@@ -77,7 +77,8 @@ output_dir <- here(
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 hourly_cols <- paste0("hour_", seq(0, 23, by = 1), "_cm")
-output_cols <- c("shapeID", hourly_cols, "date")
+output_hourly_cols <- paste0("hour_", seq(0, 23, by = 1), "_mm")
+output_cols <- c("shapeID", output_hourly_cols, "date")
 
 # Helper fns -------------------------------------------------------------------
 precip_csv_date <- function(path) {
@@ -113,17 +114,19 @@ read_precip_csv <- function(path) {
     )
   }
 
-  df |>
-    select(shapeID, all_of(hourly_cols)) |>
-    mutate(date = record_date) |>
-    select(all_of(output_cols))
+  out <- df |> select(shapeID, all_of(hourly_cols))
+  out[hourly_cols] <- lapply(out[hourly_cols], function(x) x * 10)
+  names(out) <- c("shapeID", output_hourly_cols)
+  out$date <- record_date
+  out[, output_cols]
 }
 
 #' Collect hourly precipitation CSVs for one UTC year into a parquet file.
 #'
 #' Reads all daily CSVs for \code{year} from
-#' \code{data/intermediate/04_precip/f_extract_precip_by_adm2/<year>/}
-#' and writes a gzip-compressed parquet to
+#' \code{data/intermediate/04_precip/f_extract_precip_by_adm2/<year>/},
+#' converts hourly precipitation from cm to mm, and writes a gzip-compressed
+#' parquet to
 #' data/intermediate/04_precip/g_hourly_precip_data_per_year/<year>.parquet
 #'
 #' @param year Integer. Calendar year to process.
@@ -144,7 +147,7 @@ gen_hourly_precip_data <- function(year) {
   log_info("  * Reading {length(csv_files)} daily CSVs for {year}...")
   hourly_df <- bind_rows(lapply(csv_files, read_precip_csv))
 
-  log_info("  * Writing hourly parquet for {year}...")
+  log_info("  * Writing hourly parquet for {year} in mm...")
   tmp_file <- tempfile(pattern = paste0(year, "_"), tmpdir = output_dir)
   on.exit(unlink(tmp_file), add = TRUE)
 

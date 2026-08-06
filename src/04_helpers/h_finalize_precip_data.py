@@ -32,7 +32,7 @@ HOURLY_PRECIP_DIR = INT_DIR / "04_precip" / "g_hourly_precip_data_per_year"
 POP_DIR = FINAL_DIR / "01_pop"
 OUTPUT_DIR = FINAL_DIR / "04_precip"
 
-HOUR_COLUMNS = [f"hour_{hour}_cm" for hour in range(24)]
+HOUR_COLUMNS = [f"hour_{hour}_mm" for hour in range(24)]
 INPUT_COLUMNS = ["shapeID", *HOUR_COLUMNS, "date"]
 OUTPUT_COLUMNS = ["ADM2_ID", "LOCAL_DATE", "PRECIP_MM"]
 
@@ -153,7 +153,7 @@ def aggregate_timezone_hours(
                 {
                     "ADM2_ID": df.loc[keep, "ADM2_ID"].to_numpy(),
                     "LOCAL_DATE": local_datetimes.loc[keep].dt.date.to_numpy(),
-                    "PRECIP_MM": hour_values.fillna(0).mul(10).to_numpy(),
+                    "PRECIP_MM": hour_values.fillna(0).to_numpy(),
                 }
             )
         )
