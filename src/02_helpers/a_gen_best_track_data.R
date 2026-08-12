@@ -127,6 +127,9 @@ gen_track_data <- function(centroid_file) {
   log_info("  * Interpolating storm tracks to every 15min...")
   hurr_tracks_interp <- hurr_tracks_sub |>
     mutate(date_time = ymd_hm(date)) |>
+    # unwrap_lon() below and first(date_time) both depend on row order, so make
+    # the chronological ordering explicit rather than inheriting IBTrACS's.
+    arrange(unique_identifier, date_time) |>
     group_by(unique_identifier) |>
     mutate(
       start_time = first(date_time),
@@ -142,7 +145,12 @@ gen_track_data <- function(centroid_file) {
         to = last(.x$track_time_simple),
         by = 0.25
       )),
-      # Interpolate lat/lon w/natural cubic splines
+      # Interpolate lat/lon w/natural cubic splines. Longitude is unwrapped
+      # first: raw IBTrACS longitudes jump 179.9 -> -179.8 at the antimeridian,
+      # and a spline through that discontinuity sweeps across the whole globe.
+      # The result is deliberately left unwrapped -- tclon is never written out,
+      # and every consumer of it (spDists, the bearing atan2) works on longitude
+      # differences inside trig fns, so a +/-360 offset is immaterial.
       interp_lat = purrr::map2(data, interp_time, ~ interpolate_spline(
         x = .x$track_time_simple,
         y = .x$latitude,
@@ -150,7 +158,7 @@ gen_track_data <- function(centroid_file) {
       )),
       interp_lon = purrr::map2(data, interp_time, ~ interpolate_spline(
         x = .x$track_time_simple,
-        y = .x$longitude,
+        y = unwrap_lon(.x$longitude),
         new_x = .y
       ))
     ) |>
@@ -172,9 +180,12 @@ gen_track_data <- function(centroid_file) {
     this_id <- storm_tracks$usa_atcf_id[1]
 
     # Calculate distance from county center to storm path (returns dist in km)
+    # tclon is unwrapped (see the spline above); great-circle distance is
+    # unaffected by the offset, but hand sp values inside [-180, 180) anyway.
+    storm_lons <- wrap_lon(storm_tracks$tclon)
     storm_county_distances <- spDists(
       as.matrix(adm2_points[, c("glon", "glat")]),
-      as.matrix(storm_tracks[, c("tclon", "tclat")]),
+      cbind(storm_lons, storm_tracks$tclat),
       longlat = TRUE
     )
 
@@ -185,7 +196,7 @@ gen_track_data <- function(centroid_file) {
       mutate(
         closest_date = storm_tracks$date[min_locs],
         storm_lat = storm_tracks$tclat[min_locs],
-        storm_long = storm_tracks$tclon[min_locs],
+        storm_long = storm_lons[min_locs],
         storm_dist = min_dists,
         storm_id = this_storm,
         usa_atcf_id = this_id,

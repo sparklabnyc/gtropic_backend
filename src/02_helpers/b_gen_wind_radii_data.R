@@ -240,6 +240,9 @@ gen_wr_track_data <- function(centroid_file) {
   log_info("  * Interpolating tracks and wind radii to 15min intervals...")
   tracks_interp <- storms_year |>
     mutate(date_time = ymd_hm(date)) |>
+    # unwrap_lon() below and first(date_time) both depend on row order, so make
+    # the chronological ordering explicit rather than inheriting IBTrACS's.
+    arrange(unique_identifier, date_time) |>
     group_by(unique_identifier) |>
     mutate(
       start_time = first(date_time),
@@ -256,7 +259,11 @@ gen_wr_track_data <- function(centroid_file) {
         to = last(.x$track_time_simple),
         by = 0.25
       )),
-      # lat/lon: natural cubic splines
+      # lat/lon: natural cubic splines. Longitude is unwrapped first: raw
+      # IBTrACS longitudes jump 179.9 -> -179.8 at the antimeridian, and a
+      # spline through that discontinuity sweeps across the whole globe. The
+      # result stays unwrapped so the bbox prefilter below can use a plain
+      # min/max span; distance and bearing are computed on wrapped values.
       interp_lat = purrr::map2(
         data, interp_time, ~ stormwindmodel::interpolate_spline(
           x = .x$track_time_simple, y = .x$latitude, new_x = .y
@@ -264,7 +271,7 @@ gen_wr_track_data <- function(centroid_file) {
       ),
       interp_lon = purrr::map2(
         data, interp_time, ~ stormwindmodel::interpolate_spline(
-          x = .x$track_time_simple, y = .x$longitude, new_x = .y
+          x = .x$track_time_simple, y = unwrap_lon(.x$longitude), new_x = .y
         )
       ),
       # radii: linear; all-NA quadrant -> 0; ends clamped (rule = 2)
@@ -301,7 +308,8 @@ gen_wr_track_data <- function(centroid_file) {
     this_storm <- st$storm_id[1]
     this_id <- st$usa_atcf_id[1]
 
-    slon <- st$interp_lon
+    slon <- st$interp_lon # continuous (unwrapped); may exit [-180, 180)
+    slon_w <- wrap_lon(slon) # wrapped, for distance and bearing
     slat <- st$interp_lat
     n_steps <- length(slon)
 
@@ -312,13 +320,20 @@ gen_wr_track_data <- function(centroid_file) {
     cand <- adm2_points[
       adm2_points$glat >= lat_lo & adm2_points$glat <= lat_hi,
     ]
-    # longitude box only when the track doesn't span the dateline; widen by
-    # 1/cos(lat) so it stays a safe superset at higher latitudes.
+    # Longitude box, widened by 1/cos(lat) so it stays a safe superset at
+    # higher latitudes. slon is unwrapped, so a track crossing the antimeridian
+    # spans e.g. 175..185 instead of a spurious ~360 -- this no longer degrades
+    # to "keep the entire latitude band" for those storms. Candidates are
+    # shifted into the track's 360-degree branch before comparing. The span
+    # guard still skips the (nonexistent) track that circles the globe.
     if ((max(slon) - min(slon)) < 180) {
       cosf <- max(cos(max(abs(slat)) * deg2rad), 0.1)
       lon_buf <- deg_buf / cosf
-      cand <- cand[cand$glon >= (min(slon) - lon_buf) & # nolint
-        cand$glon <= (max(slon) + lon_buf), ] # nolint
+      lon_lo <- min(slon) - lon_buf
+      lon_hi <- max(slon) + lon_buf
+      lon_mid <- (lon_lo + lon_hi) / 2
+      glon_shifted <- cand$glon + 360 * round((lon_mid - cand$glon) / 360)
+      cand <- cand[glon_shifted >= lon_lo & glon_shifted <= lon_hi, ] # nolint
     }
     if (nrow(cand) == 0) {
       return(NULL)
@@ -327,7 +342,7 @@ gen_wr_track_data <- function(centroid_file) {
     m <- nrow(cand)
     dmat_km <- sp::spDists(
       as.matrix(cand[, c("glon", "glat")]),
-      cbind(slon, slat),
+      cbind(slon_w, slat),
       longlat = TRUE
     )
     glat_r <- cand$glat * deg2rad
@@ -356,7 +371,7 @@ gen_wr_track_data <- function(centroid_file) {
 
     for (t in seq_len(n_steps)) {
       slat_t <- slat[t] * deg2rad
-      slon_t <- slon[t] * deg2rad
+      slon_t <- slon_w[t] * deg2rad
       dlat <- glat_r - slat_t
       dlon <- glon_r - slon_t
 

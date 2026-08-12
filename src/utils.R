@@ -18,6 +18,26 @@ get_year_from_path <- function(path) {
   year
 }
 
+# Longitude is an angle that wraps at +/-180, so interpolating or averaging it
+# in raw degrees is wrong for anything crossing the antimeridian.
+
+# Turns a time-ordered longitude series into a continuous one by adding or
+# subtracting 360 at each crossing, so it can be splined. Input MUST be sorted
+# by time. The result may fall outside [-180, 180); wrap_lon() brings it back.
+unwrap_lon <- function(lon) {
+  if (length(lon) < 2L) {
+    return(lon)
+  }
+  d <- diff(lon)
+  adj <- cumsum(ifelse(d > 180, -360, ifelse(d < -180, 360, 0)))
+  c(lon[1], lon[-1] + adj)
+}
+
+# Wraps longitudes back into [-180, 180).
+wrap_lon <- function(lon) {
+  ((lon + 180) %% 360) - 180
+}
+
 read_json <- function(file_path, required_fields = c()) {
   config <- fromJSON(file_path)
   if (length(required_fields) > 0) {
