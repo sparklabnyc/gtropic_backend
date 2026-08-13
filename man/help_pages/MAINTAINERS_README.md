@@ -8,7 +8,7 @@ The pipeline has three operational phases:
 2. Data generation into `data/intermediate/` and `data/final/`
 3. Data upload from `data/final/` to Harvard Dataverse
 
-The top-level `run_gtropic_pipeline.sh` currently runs phases 1 and 2 only. Phase 3 is handled separately by `src/05_publish_to_hdv.py` after a successful local generation run.
+The top-level `run_gtropic_pipeline.sh` runs local generation, validates finalized outputs with `src/05_validate_dataset.py`, and then publishes with `src/06_publish_to_hdv.py` only if QA passes.
 
 ## Data Downloading
 
@@ -27,11 +27,11 @@ Most static files are downloaded once and skipped on later runs if the local fil
 
 ### IBTrACS Updates
 
-`src/00_helpers/ibtracs.sh` always downloads the latest IBTrACS CSV to a temporary directory first. It compares that temporary file to the existing local `data/raw/ibtracs.since1980.list.v04r01.csv`.
+`src/helpers/download/ibtracs.sh` always downloads the latest IBTrACS CSV to a temporary directory first. It compares that temporary file to the existing local `data/raw/ibtracs.since1980.list.v04r01.csv`.
 
 If the file is byte-for-byte unchanged, the local file is left alone and downstream wind outputs remain untouched.
 
-If the file changed upstream, the pipeline runs `src/00_helpers/ibtracs_changed_years.py` before replacing the local raw file. That script identifies affected years separately for the two wind-generation pathways:
+If the file changed upstream, the pipeline runs `src/helpers/download/ibtracs_changed_years.py` before replacing the local raw file. That script identifies affected years separately for the two wind-generation pathways:
 
 - `BT04` years affect best-track wind data. A changed storm invalidates the storm start year in the old and/or new file.
 - `WR05` years affect wind-radii data. Changed IBTrACS observations invalidate the observation years containing changed rows.
@@ -50,7 +50,7 @@ Deleting those outputs is the invalidation mechanism. The later wind-generation 
 
 ### GHSL Provisional Updates
 
-`src/00_helpers/ghsl_pop.sh` treats GHSL anchor years in `GHSL_PROVISIONAL_YEARS` as mutable. It downloads provisional rasters to a temporary directory and compares the actual GeoTIFF content with the local file using `src/files_differ.py`.
+`src/helpers/download/ghsl_pop.sh` treats GHSL anchor years in `GHSL_PROVISIONAL_YEARS` as mutable. It downloads provisional rasters to a temporary directory and compares the actual GeoTIFF content with the local file using `src/helpers/files_differ.py`.
 
 If a provisional GHSL raster changed, the script deletes population, wind, flood, and precipitation downstream files for years greater than or equal to the first year affected by that provisional anchor. This forces regeneration of all final products whose population denominator, centroid, timezone, or exposure geography may have changed.
 
@@ -58,17 +58,17 @@ If a provisional GHSL raster changed, the script deletes population, wind, flood
 
 Precipitation is handled in `src/04_process_precip_data.sh`, not in `src/00_download_raw_data.sh`.
 
-The precipitation step checks for missing daily ERA5-Land NetCDF files, downloads the missing date range with `src/04_helpers/e_download_precip_data.py`, validates that all 24 requested hours are present, and updates `data/raw/era5_precip/latest_downloaded.txt` as successful dates are downloaded.
+The precipitation step checks for missing daily ERA5-Land NetCDF files, downloads the missing date range with `src/helpers/precip/e_download_precip_data.py`, validates that all 24 requested hours are present, and updates `data/raw/era5_precip/latest_downloaded.txt` as successful dates are downloaded.
 
 The tracker file is used to decide whether hourly and local-daily precipitation parquet files need to be rebuilt. If no new raw precipitation was downloaded, parquet regeneration is skipped except for missing outputs.
 
 ## Data Generation
 
-Local final data products are written under `data/final/`. These are the files that `src/05_publish_to_hdv.py` publishes.
+Local final data products are written under `data/final/`. These are the files that `src/06_publish_to_hdv.py` publishes after `src/05_validate_dataset.py` passes.
 
 The current top-level generation order is:
 
-1. `src/01_process_pop_data.sh`
+1. `src/01_process_pop_adm2_data.sh`
 2. `src/02_process_wind_data.sh`
 3. `src/03_process_flood_data.py`
 4. `src/04_process_precip_data.sh`
@@ -77,18 +77,22 @@ Generation scripts generally use a simple idempotent pattern: if an expected out
 
 ### Population
 
-`src/01_process_pop_data.sh` runs the helper scripts in `src/01_helpers/` in filename order. The population phase produces interpolated population rasters, ADM2 population summaries, ADM2 population centroids, ADM2 metadata, and final population files.
+`src/01_process_pop_adm2_data.sh` runs the helper scripts in `src/helpers/pop_and_adm2/` in filename order. The population and ADM2 phase produces interpolated population rasters, ADM2 population summaries, ADM2 population centroids, ADM2 lookup metadata, ADM2 geometry metadata, and final population files.
 
-The final public population files are written to:
+The final public population and ADM2 metadata files are written to:
 
 - `data/final/01_pop/YYYY.parquet`
 - `data/final/metadata/adm2.parquet`
+- `data/final/metadata/adm2_geometry.parquet`
+- `data/final/metadata/adm2_geometry_simplified.parquet`
 
-`src/01_helpers/d_append_timezones.py` writes final yearly population files with IANA timezones for each ADM2 population centroid. Existing final files are skipped unless `--overwrite` is used.
+`src/helpers/pop_and_adm2/e_process_adm2_metadata.R` writes the ADM2 lookup table and both ADM2 geometry files. The simplified geometry uses `sf::st_simplify(dTolerance = 0.02, preserveTopology = TRUE)` with S2 disabled for decimal-degree simplification, then validates geometry and `ADM2_ID` completeness.
+
+`src/helpers/pop_and_adm2/d_append_timezones.py` writes final yearly population files with IANA timezones for each ADM2 population centroid. Existing final files are skipped unless `--overwrite` is used.
 
 ### Wind
 
-`src/02_process_wind_data.sh` runs the wind helpers in `src/02_helpers/` in filename order.
+`src/02_process_wind_data.sh` runs the wind helpers in `src/helpers/wind/` in filename order.
 
 The wind phase uses IBTrACS in two complementary ways:
 
@@ -101,6 +105,7 @@ The final public wind files are written to:
 - `data/final/02_wind/exposures/YYYY.parquet`
 - `data/final/02_wind/storm_metadata/YYYY.parquet`
 - `data/final/02_wind/zero_pairs/YYYY.parquet`
+- `data/final/02_wind/storm_tracks/YYYY.parquet`
 
 If IBTrACS changes, affected intermediate and final wind files are deleted during the download phase. The next generation phase rebuilds those years. Unaffected years remain present and are skipped.
 
@@ -128,14 +133,14 @@ Historical daily precipitation inputs may be deleted after a final yearly parque
 
 ## Data Upload
 
-`src/05_publish_to_hdv.py` publishes files from `data/final/` to Harvard Dataverse. It maintains two active DOI targets:
+`src/06_publish_to_hdv.py` publishes files from `data/final/` to Harvard Dataverse. It maintains two active DOI targets:
 
-- Primary DOI: finalized historical files, plus metadata
-- Current-year DOI: files named for the current calendar year, plus metadata
+- Primary DOI: finalized historical files, plus all `metadata/` files
+- Current-year DOI: files named for the current calendar year, excluding `metadata/`
 
 The script discovers every non-hidden file under `data/final/` and partitions files by path:
 
-- Files under `data/final/metadata/` are sent to both DOI targets.
+- Files under `data/final/metadata/` are sent only to the primary historical DOI.
 - Files named `YYYY.parquet` for the current calendar year are sent to the current-year DOI.
 - All other files are sent to the primary DOI.
 
@@ -160,7 +165,7 @@ file-size-derived timeout. By default, the timeout is 30 seconds per 10 MiB
 30-second timeout, a file up to 20 MiB gets 60 seconds, and a file up to 80 MiB
 gets 240 seconds. Pass `--timeout-per-10mb SECONDS` to change that base rate.
 
-Content comparison uses `src/files_differ.py`, which ignores non-substantive file metadata for formats like Parquet, NetCDF, GeoTIFF, and JSON. This prevents harmless regeneration differences, such as embedded creation metadata or row ordering in Parquet, from causing unnecessary Dataverse replacements.
+Content comparison uses `src/helpers/files_differ.py`, which ignores non-substantive file metadata for formats like Parquet, NetCDF, GeoTIFF, and JSON. This prevents harmless regeneration differences, such as embedded creation metadata or row ordering in Parquet, from causing unnecessary Dataverse replacements.
 
 After all file actions for a DOI finish successfully, the script publishes the dataset only if at least one file changed. Current-year publishes use Dataverse minor-version updates. Primary DOI publishes use a major version when a finalized historical year file is promoted or replaced; otherwise they use a minor update.
 
@@ -184,7 +189,7 @@ At the start of a new calendar year, `DataverseClient` ensures that a DOI exists
 A typical year-end or early-new-year maintenance run should:
 
 1. Run local generation successfully so the previous year's final files are complete.
-2. Run `src/05_publish_to_hdv.py --update-historical` to upload or replace the newly finalized previous-year files on the primary DOI.
+2. Run `src/05_validate_dataset.py` and then `src/06_publish_to_hdv.py --update-historical` to upload or replace the newly finalized previous-year files on the primary DOI.
 3. Optionally pass `--deaccession-old-year-dois` after confirming the new current-year DOI exists and the previous-year data has been promoted to the primary DOI.
 
 `--deaccession-old-year-dois` deaccessions every DOI in the configured Dataverse collection except the primary DOI and the current calendar year's DOI. This is intended to retire old near-real-time year DOIs after their contents are preserved in the primary historical dataset.
@@ -195,36 +200,36 @@ By default, a remote file that exists in Dataverse but has no corresponding loca
 
 Use `--delete-stale-remote-files` only when the missing local file is intentionally retired or renamed. This flag deletes remote files in the target DOI that are not present in the local file set for that DOI.
 
-## Usage Guide: `src/05_publish_to_hdv.py`
+## Usage Guide: `src/06_publish_to_hdv.py`
 
 Run a dry run first whenever changing upload behavior, investigating source-data revisions, or performing year-end promotion:
 
 ```bash
-python src/05_publish_to_hdv.py --dry-run
+python src/06_publish_to_hdv.py --dry-run
 ```
 
 Default live current-year update:
 
 ```bash
-python src/05_publish_to_hdv.py
+python src/06_publish_to_hdv.py
 ```
 
 Update both the current-year DOI and the primary historical DOI:
 
 ```bash
-python src/05_publish_to_hdv.py --update-historical
+python src/06_publish_to_hdv.py --update-historical
 ```
 
 Year-end promotion and cleanup planning:
 
 ```bash
-python src/05_publish_to_hdv.py --dry-run --update-historical --deaccession-old-year-dois
+python src/06_publish_to_hdv.py --dry-run --update-historical --deaccession-old-year-dois
 ```
 
 Year-end promotion and old DOI deaccession, after reviewing the dry run:
 
 ```bash
-python src/05_publish_to_hdv.py --update-historical --deaccession-old-year-dois
+python src/06_publish_to_hdv.py --update-historical --deaccession-old-year-dois
 ```
 
 Useful options:
@@ -256,7 +261,7 @@ For routine 3x/week operation, the expected behavior is:
 4. Publication compares local final files to Dataverse by content.
 5. Dataverse gets a new published version only for DOI targets with actual uploaded, replaced, or deleted files.
 
-When a mutable source changes, such as IBTrACS revising historical storms, the repository handles it by invalidating only the downstream years it can identify as affected. Those files are regenerated locally, then `src/05_publish_to_hdv.py` replaces the corresponding Dataverse files because their content differs. Unaffected years are skipped locally and skipped remotely.
+When a mutable source changes, such as IBTrACS revising historical storms, the repository handles it by invalidating only the downstream years it can identify as affected. Those files are regenerated locally, then `src/06_publish_to_hdv.py` replaces the corresponding Dataverse files because their content differs. Unaffected years are skipped locally and skipped remotely.
 
 Over years, this means the Dataverse repository should converge toward:
 

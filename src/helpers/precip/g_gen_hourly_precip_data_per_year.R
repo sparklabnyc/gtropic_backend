@@ -8,7 +8,7 @@ suppressPackageStartupMessages({
   library(furrr)
   library(readr)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("4g")
 
 # Argument parsing -------------------------------------------------------------

@@ -7,6 +7,7 @@ set -euo pipefail
 # Move to the repo root regardless of where this script is called from
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
+export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 # Read in logging config
 LOGGING_CONFIG="logging_config.json"
@@ -40,9 +41,9 @@ if [[ -z "${PYTHON_BIN:-}" ]]; then
 fi
 
 # shellcheck disable=SC1091
-source "${REPO_ROOT}/src/00_helpers/ghsl_pop.sh"
+source "${REPO_ROOT}/src/helpers/download/ghsl_pop.sh"
 # shellcheck disable=SC1091
-source "${REPO_ROOT}/src/00_helpers/ibtracs.sh"
+source "${REPO_ROOT}/src/helpers/download/ibtracs.sh"
 
 print_header "Beginning G-TROPIC Raw Data Download" "-"
 

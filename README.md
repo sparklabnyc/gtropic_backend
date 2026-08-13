@@ -266,20 +266,23 @@ gtropic_backend/
 ├── requirements.txt                  # pip-readable Python deps (edited by pip-compile)
 # Pipeline code:
 ├── src/                              # Directory with core gtropic pipeline scripts
-│   ├── 01_helpers/                   # Directory containing helper scripts needed by script 01
-│   ├── 02_helpers/                   # Directory containing helper scripts needed by script 02
-│   ├── 04_helpers/                   # Directory containing helper scripts needed by script 04
+│   ├── helpers/                      # Shared utilities and step-specific helper scripts
+│   │   ├── download/                  # Helper scripts used by script 00
+│   │   ├── pop_and_adm2/             # Helper scripts used by script 01
+│   │   ├── wind/                     # Helper scripts used by script 02
+│   │   ├── precip/                   # Helper scripts used by script 04
+│   │   ├── DataverseClient.py        # Python class to communicate w/Dataverse API
+│   │   ├── files_differ.py           # Helper fns checking updates to raw data files
+│   │   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
+│   │   ├── utils.py                  # Shared helper fns used across Python scripts
+│   │   └── utils.R                   # Shared helper fns used across R scripts
 │   ├── 00_download_raw_data.sh       # Downloads raw input datasets
-│   ├── 01_process_pop_data.sh        # Orchestrates population data processing
+│   ├── 01_process_pop_adm2_data.sh   # Orchestrates population and ADM2 data processing
 │   ├── 02_process_wind_data.sh       # Orchestrates wind exposure data processing
 │   ├── 03_process_flood_data.py      # Collates flooding exposure data
 │   ├── 04_process_precip_data.sh     # Orchestrates precipitation download, parquet generation, and cleanup
-│   ├── 05_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
-│   ├── DataverseClient.py            # Python class to communicate w/Dataverse API
-│   ├── files_differ.py               # Helper fns checking updates to raw data files
-│   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
-│   ├── utils.py                      # Shared helper fns used across Python scripts
-│   └── utils.R                       # Shared helper fns used across R scripts
+│   ├── 05_validate_dataset.py        # Runs full-dataset QA checks before upload
+│   └── 06_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
 ├── docker_entrypoint.sh              # Stages mounted secrets and launches the container command
 ├── run_gtropic_pipeline.sh           # Script to orchestrate & execute full pipeline, called by entrypoint
 # GitHub Actions config:

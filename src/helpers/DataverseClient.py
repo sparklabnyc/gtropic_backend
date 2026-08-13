@@ -31,8 +31,8 @@ import requests
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from files_differ import files_differ
-from utils import ROOT_DIR, get_current_year, read_json
+from helpers.files_differ import files_differ
+from helpers.utils import ROOT_DIR, get_current_year, read_json
 
 
 DEFAULT_LICENSE_NAME = "CC0 1.0"
@@ -215,7 +215,10 @@ class DataverseClient:
             f"Near-real-time data for the calendar year {year}. "
             f"Updated automatically up to 3x per week. "
             f"At year-end this dataset will be frozen and its contents "
-            f"promoted to the primary historical dataset."
+            f"promoted to the primary historical dataset. "
+            f"Shared metadata files, including the codebook and ADM2 lookup "
+            f"tables/geometries, are published only in the historical metadata "
+            f"dataset: {self.primary_doi}."
         )
         new_doi = self._with_retry(
             self._create_dataset,

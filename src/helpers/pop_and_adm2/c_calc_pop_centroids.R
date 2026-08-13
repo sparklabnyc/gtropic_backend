@@ -6,9 +6,8 @@ suppressPackageStartupMessages({
   library(exactextractr)
   library(future)
   library(furrr)
-  library(readr)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("1c")
 options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
@@ -62,62 +61,9 @@ num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
 output_dir <- here(int_dir, "01_pop", "c_pop_centroids")
-metadata_dir <- here(final_dir, "metadata")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(metadata_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
-write_adm2_metadata <- function(adm2_geojson) {
-  who_key <- here(raw_dir, "who-regions.csv") |>
-    read_csv(show_col_types = FALSE) |>
-    rename(who_region = `World regions according to WHO`) |>
-    mutate(who_region = stringr::str_remove(who_region, " \\(WHO\\)"))
-
-  adm2_metadata <- adm2_geojson |>
-    sf::st_drop_geometry() |>
-    rename(
-      ADM2_ID = shapeID,
-      ADM2_NAME = shapeName,
-      Code = shapeGroup
-    ) |>
-    select(ADM2_ID, ADM2_NAME, Code) |>
-    distinct() |>
-    left_join(who_key, by = "Code") |>
-    select(-any_of("Year")) |>
-    mutate(
-      who_region = case_when(
-        Code == "TWN" ~ "Western Pacific",
-        Code == "VCT" ~ "Americas",
-        Code == "GRL" | Code == "XKX" | Code == "LIE" ~ "Europe",
-        Entity == "Gaza Strip" |
-          Entity == "West Bank" ~ "Eastern Mediterranean",
-        TRUE ~ who_region
-      ),
-      Entity = case_when(
-        Code == "TWN" ~ "Taiwan",
-        Code == "VCT" ~ "Saint Vincent and the Grenadines",
-        Code == "GRL" ~ "Greenland",
-        Code == "XKX" ~ "Republic of Kosovo",
-        Code == "LIE" ~ "Liechtenstein",
-        Code == "VAT" ~ "Vatican City State",
-        TRUE ~ Entity
-      )
-    ) |>
-    transmute(
-      ADM2_ID,
-      ADM2_NAME,
-      ADM2_GROUP = Code,
-      WHO_ENTITY = Entity,
-      WHO_REGION = who_region
-    )
-
-  arrow::write_parquet(
-    adm2_metadata,
-    here(metadata_dir, "adm2.parquet"),
-    compression = "gzip"
-  )
-}
-
 #' Calculate population-weighted centroids for a single year.
 process_year <- function(
   pop_file,
@@ -208,8 +154,6 @@ adm2_geojson <- sf::st_read(
   here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson"),
   quiet = TRUE
 )
-
-write_adm2_metadata(adm2_geojson)
 
 # Create geo_centers as fallback when an ADM2's final pop is 0
 valid_geoms <- adm2_geojson |> filter(sf::st_is_valid(geometry))

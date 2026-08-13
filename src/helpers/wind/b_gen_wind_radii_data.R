@@ -44,7 +44,7 @@ suppressPackageStartupMessages({
   library(tibble)
   library(tidyr)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("2b")
 
 # Argument parsing -------------------------------------------------------------
@@ -131,7 +131,10 @@ ibtracs_df <- read_csv(
   ))
 ) |>
   group_by(SID) |>
-  mutate(start_year = year(min(ISO_TIME))) |>
+  mutate(
+    STORM_GENESIS_DATE_UTC = as.Date(min(ISO_TIME, na.rm = TRUE)),
+    start_year = year(STORM_GENESIS_DATE_UTC)
+  ) |>
   ungroup() |>
   mutate(
     storm_id = paste0(
@@ -149,7 +152,7 @@ ibtracs_df <- read_csv(
   rename_with(tolower, all_of(wr_cols)) |>
   select(
     unique_identifier, storm_id, usa_atcf_id, start_year, date,
-    latitude, longitude, wind, all_of(wr_cols_tidy)
+    latitude, longitude, wind, STORM_GENESIS_DATE_UTC, all_of(wr_cols_tidy)
   ) |>
   drop_na(
     latitude, longitude, wind, usa_atcf_id
@@ -170,7 +173,8 @@ empty_output <- function() {
     STORM_DIST_KM = double(),
     WIND_RADII_VMAX_SUST_MS = double(),
     WIND_RADII_SUST_DUR_MINUTES = double(),
-    STORM_NAME = character(), USA_ATCF_ID = character()
+    STORM_NAME = character(), USA_ATCF_ID = character(),
+    STORM_GENESIS_DATE_UTC = as.Date(character())
   )
 }
 
@@ -251,7 +255,10 @@ gen_wr_track_data <- function(centroid_file) {
       )
     ) |>
     ungroup() |>
-    group_by(unique_identifier, storm_id, usa_atcf_id, start_time) |>
+    group_by(
+      unique_identifier, storm_id, usa_atcf_id,
+      STORM_GENESIS_DATE_UTC, start_time
+    ) |>
     tidyr::nest() |>
     mutate(
       interp_time = purrr::map(data, ~ seq(
@@ -299,7 +306,8 @@ gen_wr_track_data <- function(centroid_file) {
     ) |>
     select(
       unique_identifier, storm_id, usa_atcf_id, date,
-      interp_lon, interp_lat, dplyr::starts_with("interp_usa_r")
+      STORM_GENESIS_DATE_UTC, interp_lon, interp_lat,
+      dplyr::starts_with("interp_usa_r")
     )
 
   # Per-storm: bbox prefilter, then vectorized banding over 15-min steps -------
@@ -307,6 +315,7 @@ gen_wr_track_data <- function(centroid_file) {
     st <- tracks_interp[tracks_interp$unique_identifier == sid, ]
     this_storm <- st$storm_id[1]
     this_id <- st$usa_atcf_id[1]
+    this_genesis_date <- st$STORM_GENESIS_DATE_UTC[1]
 
     slon <- st$interp_lon # continuous (unwrapped); may exit [-180, 180)
     slon_w <- wrap_lon(slon) # wrapped, for distance and bearing
@@ -423,6 +432,7 @@ gen_wr_track_data <- function(centroid_file) {
       STORM_NAME = this_storm,
       USA_ATCF_ID = this_id,
       STORM_ID = sid,
+      STORM_GENESIS_DATE_UTC = this_genesis_date,
       stringsAsFactors = FALSE
     )
   }
@@ -461,7 +471,7 @@ gen_wr_track_data <- function(centroid_file) {
     select(
       ADM2_ID, STORM_ID, DATETIME_STORM_CLOSEST, STORM_DIST_KM,
       WIND_RADII_VMAX_SUST_MS, WIND_RADII_SUST_DUR_MINUTES, STORM_NAME,
-      USA_ATCF_ID
+      USA_ATCF_ID, STORM_GENESIS_DATE_UTC
     )
 
   log_info("  * Writing {year}.parquet ({nrow(winds_year)} rows)...")

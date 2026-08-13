@@ -75,7 +75,7 @@ ghsl_files_differ() {
 try:
     import sys
 
-    from files_differ import files_differ
+    from helpers.files_differ import files_differ
 
     differ = files_differ(sys.argv[1], sys.argv[2])
 except Exception as exc:
@@ -175,6 +175,7 @@ cleanup_ghsl_downstream_files() {
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/intermediate/02_wind/b_wind_radii_data" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/exposures" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/storm_metadata" ".parquet" "$from_year"
+    ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/storm_tracks" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/02_wind/zero_pairs" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/03_flood" ".parquet" "$from_year"
     ghsl_remove_year_files_from_dir "${REPO_ROOT}/data/final/04_precip" ".parquet" "$from_year"

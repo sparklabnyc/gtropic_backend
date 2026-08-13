@@ -7,6 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "$REPO_ROOT"
+export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 LOGGING_CONFIG="logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
@@ -15,7 +16,7 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-HELPER_DIR="${SCRIPT_DIR}/02_helpers"
+HELPER_DIR="${SCRIPT_DIR}/helpers/wind"
 
 if [[ -z "${PYTHON_BIN:-}" ]]; then
     if command -v python > /dev/null 2>&1; then

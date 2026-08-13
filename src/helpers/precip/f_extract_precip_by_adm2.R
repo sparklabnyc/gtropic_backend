@@ -11,7 +11,7 @@ suppressPackageStartupMessages({
   library(sf)
   library(terra)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("4f")
 terra::terraOptions(progress = 0)
 options(exactextractr.progress = FALSE)

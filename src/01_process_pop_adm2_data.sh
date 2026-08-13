@@ -7,6 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "$REPO_ROOT"
+export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 LOGGING_CONFIG="logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
@@ -15,7 +16,7 @@ TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-HELPER_DIR="${SCRIPT_DIR}/01_helpers"
+HELPER_DIR="${SCRIPT_DIR}/helpers/pop_and_adm2"
 
 log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [01] $*"; }
 error_log() { echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [01] $*" >&2; }
