@@ -4,10 +4,7 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-_SRC_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(_SRC_DIR))
-
-from utils import ROOT_DIR, init_logging  # noqa: E402
+from helpers.utils import ROOT_DIR, init_logging  # noqa: E402
 
 # Constants --------------------------------------------------------------------
 _VARIABLE = "total_precipitation"

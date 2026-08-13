@@ -39,7 +39,7 @@ from shapely.strtree import STRtree
 from exactextract import exact_extract
 
 # Import utils for logging and root directory
-from utils import init_logging, ROOT_DIR
+from helpers.utils import init_logging, ROOT_DIR
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 RAW_DIR = ROOT_DIR / "data" / "raw"

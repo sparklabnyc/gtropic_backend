@@ -4,8 +4,9 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "$REPO_ROOT" || exit
+export PYTHONPATH="${REPO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
-LOGGING_CONFIG="logging_config.json"
+LOGGING_CONFIG="${REPO_ROOT}/logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
 ERROR_LEVEL_EMOJI=$(jq -r '.level_emojis.error' "$LOGGING_CONFIG")
 TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
@@ -22,10 +23,10 @@ if [[ -z "${PYTHON_BIN:-}" ]]; then
   fi
 fi
 
-SCRIPT_DOWNLOAD_MISSING="${SCRIPT_DIR}/04_helpers/b_download_missing_precip.sh"
-SCRIPT_GEN_PARQUET="${SCRIPT_DIR}/04_helpers/c_gen_precip_parquet.sh"
-SCRIPT_CHECK_YEARS="${SCRIPT_DIR}/04_helpers/a_check_missing_precip_years.sh"
-SCRIPT_FINALIZE_PRECIP="${SCRIPT_DIR}/04_helpers/h_finalize_precip_data.py"
+SCRIPT_DOWNLOAD_MISSING="${SCRIPT_DIR}/helpers/precip/b_download_missing_precip.sh"
+SCRIPT_GEN_PARQUET="${SCRIPT_DIR}/helpers/precip/c_gen_precip_parquet.sh"
+SCRIPT_CHECK_YEARS="${SCRIPT_DIR}/helpers/precip/a_check_missing_precip_years.sh"
+SCRIPT_FINALIZE_PRECIP="${SCRIPT_DIR}/helpers/precip/h_finalize_precip_data.py"
 
 SHAPEFILE="${REPO_ROOT}/data/raw/geoBoundariesCGAZ_ADM2.geojson"
 RAW_PRECIP_DIR="${REPO_ROOT}/data/raw/era5_precip"

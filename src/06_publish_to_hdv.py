@@ -5,7 +5,8 @@ This script is intended to run at the end of the pipeline up to three times per
 week. It automatically maintains the two active Dataverse DOIs:
 
   * Primary DOI: all finalized historical year files, plus metadata.
-  * Current-year DOI: files named for the current calendar year, plus metadata.
+  * Current-year DOI: files named for the current calendar year; metadata lives
+    only in the primary historical DOI.
 
 By default only the current-year DOI is updated. Pass --update-historical to
 also update the primary DOI, such as after a year-end finalization. DataverseClient
@@ -22,8 +23,8 @@ import re
 import sys
 from typing import Iterable
 
-from DataverseClient import DataverseClient
-from utils import ROOT_DIR, get_current_year, init_logging, read_json
+from helpers.DataverseClient import DataverseClient
+from helpers.utils import ROOT_DIR, get_current_year, init_logging, read_json
 
 
 DEFAULT_DATA_DIR = ROOT_DIR / "data" / "final"
@@ -198,7 +199,6 @@ def _partition_files(
     for path in files:
         if path.parts[-2:-1] == ("metadata",):
             primary_files.append(path)
-            current_year_files.append(path)
         elif _year_from_filename(path) == current_year:
             current_year_files.append(path)
         else:
@@ -736,7 +736,7 @@ def _maybe_deaccession_old_year_dois(
 
 
 def main() -> int:
-    init_logging("05")
+    init_logging("06")
     args = _parse_args()
     current_year = get_current_year()
 

@@ -5,7 +5,7 @@ suppressPackageStartupMessages({
   library(future)
   library(furrr)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("1a")
 terra::terraOptions(progress = 0)
 

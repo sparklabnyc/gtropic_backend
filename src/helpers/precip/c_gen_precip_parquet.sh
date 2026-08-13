@@ -2,10 +2,10 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 cd "$REPO_ROOT" || exit
 
-LOGGING_CONFIG="logging_config.json"
+LOGGING_CONFIG="${REPO_ROOT}/logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
 ERROR_LEVEL_EMOJI=$(jq -r '.level_emojis.error' "$LOGGING_CONFIG")
 TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")

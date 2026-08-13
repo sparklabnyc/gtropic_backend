@@ -5,7 +5,7 @@
 
 IBTRACS_FILE="ibtracs.since1980.list.v04r01.csv"
 IBTRACS_URL="https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/${IBTRACS_FILE}"
-IBTRACS_CHANGED_YEARS_SCRIPT="${REPO_ROOT}/src/00_helpers/ibtracs_changed_years.py"
+IBTRACS_CHANGED_YEARS_SCRIPT="${REPO_ROOT}/src/helpers/download/ibtracs_changed_years.py"
 
 download_ibtracs_to_dir() {
     local dest_dir="$1"
@@ -86,6 +86,10 @@ cleanup_ibtracs_downstream_files() {
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"
         remove_year_files_by_list \
             "${REPO_ROOT}/data/final/02_wind/storm_metadata" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/storm_tracks" \
             ".parquet" \
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"
         remove_year_files_by_list \

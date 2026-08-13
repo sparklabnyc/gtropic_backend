@@ -17,10 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-_SRC_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(_SRC_DIR))
-
-from utils import ROOT_DIR, init_logging  # noqa: E402
+from helpers.utils import ROOT_DIR, init_logging  # noqa: E402
 
 # Paths ------------------------------------------------------------------------
 INT_DIR = ROOT_DIR / "data" / "intermediate"
@@ -56,7 +53,12 @@ FINAL_COLUMNS = [
     "WIND_RADII_VMAX_SUST_MS",
     "WIND_RADII_SUST_DUR_MINUTES",
 ]
-STORM_METADATA_COLUMNS = ["STORM_ID", "STORM_NAME", "USA_ATCF_ID"]
+STORM_METADATA_COLUMNS = [
+    "STORM_ID",
+    "STORM_NAME",
+    "USA_ATCF_ID",
+    "STORM_GENESIS_DATE_UTC",
+]
 ZERO_PAIR_COLUMNS = [
     "ADM2_ID",
     "STORM_ID",
@@ -74,6 +76,7 @@ BEST_TRACK_COLUMNS = KEY_COLUMNS + [
     "GUST_DUR_MINUTES",
     "STORM_NAME",
     "USA_ATCF_ID",
+    "STORM_GENESIS_DATE_UTC",
 ]
 WIND_RADII_COLUMNS = KEY_COLUMNS + [
     "DATETIME_STORM_CLOSEST",
@@ -82,6 +85,7 @@ WIND_RADII_COLUMNS = KEY_COLUMNS + [
     "WIND_RADII_SUST_DUR_MINUTES",
     "STORM_NAME",
     "USA_ATCF_ID",
+    "STORM_GENESIS_DATE_UTC",
 ]
 
 # Logging ----------------------------------------------------------------------
@@ -170,9 +174,16 @@ def local_iso_datetimes(
         )
 
     out = pd.Series(pd.NA, index=df.index, dtype="object")
+
+    def format_local_datetime(value: pd.Timestamp) -> object:
+        if pd.isna(value):
+            return pd.NA
+        formatted = value.strftime("%Y-%m-%dT%H:%M:%S%z")
+        return f"{formatted[:-2]}:{formatted[-2:]}"
+
     for tz_name, idx in df.groupby(timezone_col, dropna=True).groups.items():
         converted = utc_datetimes.loc[idx].dt.tz_convert(tz_name)
-        out.loc[idx] = converted.map(lambda x: x.isoformat() if pd.notna(x) else pd.NA)
+        out.loc[idx] = converted.map(format_local_datetime)
     return out
 
 
@@ -208,6 +219,9 @@ def merge_wind_inputs(year: int) -> pd.DataFrame:
     out["USA_ATCF_ID"] = coalesce_columns(
         merged, ["USA_ATCF_ID_BEST", "USA_ATCF_ID_RADII"]
     )
+    out["STORM_GENESIS_DATE_UTC"] = coalesce_columns(
+        merged, ["STORM_GENESIS_DATE_UTC_BEST", "STORM_GENESIS_DATE_UTC_RADII"]
+    )
 
     return out
 
@@ -233,6 +247,9 @@ def process_year(year: int, overwrite: bool) -> None:
         if col not in wind.columns:
             wind[col] = pd.NA
 
+    wind["STORM_GENESIS_DATE_UTC"] = pd.to_datetime(
+        wind["STORM_GENESIS_DATE_UTC"], errors="coerce"
+    ).dt.date
     metadata = wind[STORM_METADATA_COLUMNS].drop_duplicates().reset_index(drop=True)
     # Treat join-introduced NAs as zeros for filtering zero-exposure pairs.
     zero_mask = wind[EXPOSURE_COLUMNS].fillna(0).eq(0).all(axis=1)
@@ -269,6 +286,9 @@ def process_year(year: int, overwrite: bool) -> None:
     exposures["LOCAL_DATETIME_MAX_WIND"] = local_iso_datetimes(
         exposures, "DATETIME_MAX_WIND", "TIMEZONE", year
     )
+    zero_pairs = zero_pairs.sort_values(
+        ["STORM_ID", "STORM_DIST_KM"], kind="mergesort"
+    ).reset_index(drop=True)
 
     EXPOSURE_DIR.mkdir(parents=True, exist_ok=True)
     STORM_METADATA_DIR.mkdir(parents=True, exist_ok=True)

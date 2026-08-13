@@ -6,7 +6,7 @@ suppressPackageStartupMessages({
   library(here)
   library(readr)
 })
-source(here("src", "utils.R"))
+source(here("src", "helpers", "utils.R"))
 init_logging("1b")
 options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
