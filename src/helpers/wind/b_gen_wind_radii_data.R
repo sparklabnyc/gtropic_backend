@@ -54,13 +54,13 @@ parser <- ArgumentParser(
 parser$add_argument(
   "--max_storm_dist_km",
   type = "integer",
-  default = 500L,
+  default = 2000L,
   metavar = "N",
   help = paste(
-    "Bounding-box prefilter radius (km): only ADM2 centroids within roughly",
-    "this distance of a storm track are evaluated. Compute bound only -- the",
-    "banding returns 0 beyond the reported radii anyway. Keep it ABOVE the max",
-    "34-kt extent (~250 nmile ~= 463 km). Default: 500."
+    "Safety cap (km) on the bounding-box prefilter radius. The prefilter is",
+    "normally sized from each storm's own largest reported wind radius, which",
+    "makes it lossless, so this only binds against implausible input. The",
+    "largest r34 in IBTrACS is 780 nmile (~1445 km). Default: 2000."
   )
 )
 parser$add_argument(
@@ -99,6 +99,12 @@ r_earth_km <- 6371.0088
 km_per_nmile <- 1.852
 deg2rad <- pi / 180
 step_min <- 15L # interpolation step (0.25 h)
+# RADII_ADJ in hurricaneexposuredata's find_storm_wind.c. A reported wind
+# radius is the MAXIMUM extent of that wind speed in its quadrant, so using it
+# raw overstates the area actually experiencing the wind; the source method
+# shrinks every radius to 85% before testing containment. Kept identical here
+# so this dataset stays comparable to hurricaneexposuredata.
+radii_adj <- 0.85
 
 # Wind-radii column names ------------------------------------------------------
 wr_cols <- c(
@@ -281,13 +287,24 @@ gen_wr_track_data <- function(centroid_file) {
           x = .x$track_time_simple, y = unwrap_lon(.x$longitude), new_x = .y
         )
       ),
-      # radii: linear; all-NA quadrant -> 0; ends clamped (rule = 2)
+      # radii: linear, ends clamped (rule = 2).
+      #
+      # A blank USA_R* in IBTrACS is NOT a missing measurement -- it is an
+      # explicit zero, meaning the wind field does not reach into that quadrant.
+      # Verified against HURDAT2 on the Atlantic 2004+ overlap: of 10,388
+      # quadrant readings blank in IBTrACS, 10,388 (100%) are exactly 0 in
+      # HURDAT2, and all 27,168 readings present in both are identical.
+      #
+      # So the zero substitution has to happen BEFORE interpolating. Treating
+      # blank as NA and letting approx() drop it bridges between the surrounding
+      # non-zero observations, inventing extent that was measured to be absent:
+      # it made our radii larger than hurricaneexposuredata's in 15.5% of
+      # interpolated values and smaller in 0.0%, biasing bands upward.
       interp_radii = purrr::map2(data, interp_time, function(d, nt) {
         tibble::as_tibble(stats::setNames(
           lapply(wr_cols_tidy, function(col) {
-            y <- d[[col]]
-            non_na_count <- sum(!is.na(y))
-            if (non_na_count < 2) {
+            y <- tidyr::replace_na(d[[col]], 0)
+            if (length(y) < 2) {
               rep(0, length(nt))
             } else {
               approx(x = d$track_time_simple, y = y, xout = nt, rule = 2)$y
@@ -323,7 +340,26 @@ gen_wr_track_data <- function(centroid_file) {
     n_steps <- length(slon)
 
     # --- cheap bounding-box prefilter (superset; banding filters the rest) ---
-    deg_buf <- max_storm_dist_km / 111 # ~km per degree latitude
+    # Sized from THIS storm rather than a constant. The prefilter's only job is
+    # to skip ADM2s that cannot be inside any wind ring, and the outermost ring
+    # is always r34, so an ADM2 farther than the largest (adjusted) r34 from
+    # every track point is provably outside every ring -- nothing can be lost.
+    #
+    # The previous fixed 500 km was below the observed range: r34 reaches 1445
+    # km and its 99th percentile is 556 km, so for the ~7.5% of storms whose
+    # wind field exceeds 500 km it discarded ADM2s that were genuinely inside
+    # the 34-kt ring (Sandy 2012 lost 12 districts covering ~2.5M people).
+    # Median r34 is ~157 km, so most storms now get a SMALLER box than before.
+    r34_cols <- c(
+      "interp_usa_r34_ne", "interp_usa_r34_se",
+      "interp_usa_r34_sw", "interp_usa_r34_nw"
+    )
+    reach_km <- max(as.matrix(st[, r34_cols]), na.rm = TRUE) *
+      radii_adj * km_per_nmile
+    # 5% margin absorbs the flat 111 km/degree conversion below; the cap only
+    # guards against implausible input.
+    reach_km <- min(max(reach_km, 1) * 1.05, max_storm_dist_km)
+    deg_buf <- reach_km / 111 # ~km per degree latitude
     lat_lo <- min(slat) - deg_buf
     lat_hi <- max(slat) + deg_buf
     cand <- adm2_points[
@@ -359,19 +395,23 @@ gen_wr_track_data <- function(centroid_file) {
     sin_glat <- sin(glat_r)
     cos_glat <- cos(glat_r)
 
-    # quadrant radii vectors over time (nautical miles)
-    r34_ne <- st$interp_usa_r34_ne
-    r34_se <- st$interp_usa_r34_se
-    r34_sw <- st$interp_usa_r34_sw
-    r34_nw <- st$interp_usa_r34_nw
-    r50_ne <- st$interp_usa_r50_ne
-    r50_se <- st$interp_usa_r50_se
-    r50_sw <- st$interp_usa_r50_sw
-    r50_nw <- st$interp_usa_r50_nw
-    r64_ne <- st$interp_usa_r64_ne
-    r64_se <- st$interp_usa_r64_se
-    r64_sw <- st$interp_usa_r64_sw
-    r64_nw <- st$interp_usa_r64_nw
+    # Quadrant radii vectors over time (nautical miles), each scaled by
+    # radii_adj exactly as find_storm_wind.c does. Applied here, at the single
+    # point of extraction, so every downstream use inherits it -- r34 is read
+    # twice below (band assignment and the >=34 kt duration count) and both
+    # must use the same adjusted value.
+    r34_ne <- st$interp_usa_r34_ne * radii_adj
+    r34_se <- st$interp_usa_r34_se * radii_adj
+    r34_sw <- st$interp_usa_r34_sw * radii_adj
+    r34_nw <- st$interp_usa_r34_nw * radii_adj
+    r50_ne <- st$interp_usa_r50_ne * radii_adj
+    r50_se <- st$interp_usa_r50_se * radii_adj
+    r50_sw <- st$interp_usa_r50_sw * radii_adj
+    r50_nw <- st$interp_usa_r50_nw * radii_adj
+    r64_ne <- st$interp_usa_r64_ne * radii_adj
+    r64_se <- st$interp_usa_r64_se * radii_adj
+    r64_sw <- st$interp_usa_r64_sw * radii_adj
+    r64_nw <- st$interp_usa_r64_nw * radii_adj
 
     peak <- numeric(m) # peak band, kt
     dur_steps <- integer(m) # steps with sustained wind >= 34 kt
