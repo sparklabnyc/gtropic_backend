@@ -27,9 +27,10 @@ cd gtropic_backend
 
 ### 3. Set up needed API secrets
 
-The gtropic pipeline currently relies on two "secret" files containing private API keys:
-- `dataverse_config.json`: which will contain the [Harvard Dataverse](https://dataverse.harvard.edu) API key needed to upload gtropic generated data to the Harvard Dataverse repository; and
-- `.cdsapirc`: which will contain the [Climate Data Store](https://cds.climate.copernicus.eu/how-to-api) API key needed to download era5 precipitation data.
+The gtropic pipeline currently relies on three "secret" files containing private API keys and credentials:
+- `dataverse_config.json`: which will contain the [Harvard Dataverse](https://dataverse.harvard.edu) API key needed to upload gtropic generated data to the Harvard Dataverse repository;
+- `.cdsapirc`: which will contain the [Climate Data Store](https://cds.climate.copernicus.eu/how-to-api) API key needed to download era5 precipitation data; and
+- `smtp_config.json`: which will contain SMTP credentials and a list of maintainer email addresses used to send a notification email when a pipeline run succeeds or fails.
 
 > [!CAUTION]
 > Files containing private API keys such as these must never be committed to the public GitHub repo, nor should they be naively copied into Docker images.
@@ -38,14 +39,15 @@ In order to protect these secrets, create a local gtropic secrets directory by r
 ```bash
 mkdir -p "$HOME/.config/gtropic/secrets/"
 ```
-We provide templates for the two needed files that can be copied into the secrets directory with:
+We provide templates for the three needed files that can be copied into the secrets directory with:
 ```bash
 cp dataverse_config_template.json "$HOME/.config/gtropic/secrets/dataverse_config.json"
 cp .cdsapirc_template "$HOME/.config/gtropic/secrets/.cdsapirc"
+cp smtp_config_template.json "$HOME/.config/gtropic/secrets/smtp_config.json"
 ```
-The copies living in the secrets directory can then be manually edited to include their respective API keys. These runtime secret files are mounted into the Docker container at run time.[^2]
+The copies living in the secrets directory can then be manually edited to include their respective API keys and credentials. For `smtp_config.json`, set `smtp_host`/`smtp_port` to your SMTP relay (e.g. Gmail's `smtp.gmail.com:587` with an [app password](https://myaccount.google.com/apppasswords)), `smtp_username`/`smtp_password` to the sending account's credentials, `from_address` to the sending address, and `recipients` to the list of maintainer emails that should receive run notifications. These runtime secret files are mounted into the Docker container at run time.[^2]
 
-[^2]: The container entrypoint copies secret files to the locations expected by the pipeline: `/root/.cdsapirc` for `cdsapi` and `/project/dataverse_config.json` for Dataverse uploads. If a secret is missing, the container exits immediately before the pipeline starts.
+[^2]: The container entrypoint copies secret files to the locations expected by the pipeline: `/root/.cdsapirc` for `cdsapi`, `/project/dataverse_config.json` for Dataverse uploads, and `/project/smtp_config.json` for email notifications. If a secret is missing, the container exits immediately before the pipeline starts.
 
 ### 4. Accept ERA5 licenses
 
@@ -248,6 +250,8 @@ gtropic_backend/
 ├── .cdsapirc_template                # local-only template; runtime secret is mounted from /run/secrets
 # Harvard Dataverse config:
 ├── dataverse_config_template.json    # local-only template; runtime secret is mounted from /run/secrets
+# Email notification config:
+├── smtp_config_template.json         # local-only template; runtime secret is mounted from /run/secrets
 # Docker config:
 ├── .dockerignore                     # Files excluded from Docker build context
 ├── Dockerfile                        # Instructions to build the project’s Docker image

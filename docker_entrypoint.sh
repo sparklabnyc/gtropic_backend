@@ -49,6 +49,8 @@ copy_secret "$SECRETS_DIR/.cdsapirc" /root/.cdsapirc
 
 copy_secret "$SECRETS_DIR/dataverse_config.json" "$ROOT_DIR/dataverse_config.json"
 
+copy_secret "$SECRETS_DIR/smtp_config.json" "$ROOT_DIR/smtp_config.json"
+
 if [ $# -gt 0 ]; then
   exec "$@"
 fi
