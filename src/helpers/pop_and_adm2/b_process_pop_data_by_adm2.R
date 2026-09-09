@@ -6,8 +6,8 @@ suppressPackageStartupMessages({
   library(here)
   library(readr)
 })
-source(here("src", "utils.R"))
-init_logging("02")
+source(here("src", "helpers", "utils.R"))
+init_logging("1b")
 options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
 
@@ -39,8 +39,8 @@ if (is.na(chunk_size) || chunk_size < 1L) {
 }
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "02_pop_data_by_adm2")
-loss_dir <- here(int_dir, "02_pop_data_loss")
+output_dir <- here(int_dir, "01_pop", "b_pop_data_by_adm2")
+loss_dir <- here(int_dir, "01_pop", "b_pop_data_loss")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loss_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -50,15 +50,15 @@ adm2_geojson <- sf::st_read(
   quiet = TRUE
 )
 
-pop_dir <- here(int_dir, "01_interpolated_pop_data")
+pop_dir <- here(int_dir, "01_pop", "a_interpolated_pop_rasters")
 pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
 # Helper fns -------------------------------------------------------------------
 #' Calculate population totals for a single year
 #'
 #' Loads one interpolated raster, extracts exact weighted population totals for
-#' ADM2 polygons in chunks, writes the per-year ADM2 CSV, and writes a per-year
-#' loss CSV.
+#' ADM2 polygons in chunks, writes the per-year ADM2 parquet, and writes a
+#' per-year loss CSV.
 process_year <- function(
   pop_file,
   adm2_geojson,
@@ -93,7 +93,6 @@ process_year <- function(
         )
 
         data.frame(
-          year = year,
           shapeID = admin_chunk$shapeID,
           country = admin_chunk$shapeGroup,
           adm2 = admin_chunk$shapeName,
@@ -122,7 +121,6 @@ process_year <- function(
     dplyr::bind_rows(results_list)
   } else {
     dplyr::tibble(
-      year = integer(),
       shapeID = character(),
       country = character(),
       adm2 = character(),
@@ -130,8 +128,8 @@ process_year <- function(
     )
   }
 
-  out_csv <- here(output_dir, paste0(year, ".csv"))
-  write_csv(results_df, out_csv)
+  out_path <- here(output_dir, paste0(year, ".parquet"))
+  arrow::write_parquet(results_df, out_path, compression = "gzip")
 
   total <- terra::global(pop_raster, fun = "sum", na.rm = TRUE)[[1]]
   kept <- sum(results_df$pop, na.rm = TRUE)
@@ -155,9 +153,9 @@ process_year <- function(
 }
 
 # Build & filter jobs ----------------------------------------------------------
-# Skip files whose CSVs already exist.
+# Skip files whose parquets already exist.
 already_done <- vapply(pop_files, function(f) {
-  file.exists(here(output_dir, paste0(get_year_from_path(f), ".csv")))
+  file.exists(here(output_dir, paste0(get_year_from_path(f), ".parquet")))
 }, logical(1))
 pending_files <- pop_files[!already_done]
 

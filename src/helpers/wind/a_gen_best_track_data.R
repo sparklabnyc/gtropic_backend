@@ -11,8 +11,8 @@ suppressPackageStartupMessages({
   library(sp)
   library(stormwindmodel)
 })
-source(here("src", "utils.R"))
-init_logging("04")
+source(here("src", "helpers", "utils.R"))
+init_logging("2a")
 
 # Argument parsing -------------------------------------------------------------
 parser <- ArgumentParser(
@@ -60,8 +60,10 @@ max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(final_dir, "04_wind_exposure_data")
+output_dir <- here(int_dir, "02_wind", "a_best_track_data")
+storm_tracks_dir <- here(final_dir, "02_wind", "storm_tracks")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(storm_tracks_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Load data and set file paths -------------------------------------------------
 log_info("Reading in ibtracs data...")
@@ -73,10 +75,15 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
   read_csv(skip = 2, col_names = ibtracs_col_names, col_types = cols(
     USA_LAT = col_double(),
     USA_LON = col_double(),
-    USA_WIND = col_double()
+    USA_WIND = col_double(),
+    USA_PRES = col_double(),
+    USA_RMW = col_double()
   )) |>
   group_by(SID) |>
-  mutate(start_year = year(min(ISO_TIME))) |>
+  mutate(
+    STORM_GENESIS_DATE_UTC = as.Date(min(ISO_TIME, na.rm = TRUE)),
+    start_year = year(STORM_GENESIS_DATE_UTC)
+  ) |>
   ungroup() |>
   mutate(
     storm_id = paste0(
@@ -91,52 +98,19 @@ ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
     unique_identifier = SID,
     usa_atcf_id = USA_ATCF_ID
   ) |>
-  select(
-    unique_identifier, storm_id, usa_atcf_id,
-    start_year, date, latitude, longitude, wind
-  ) |>
-  na.omit()
+  filter(if_all(
+    c(
+      unique_identifier, storm_id, usa_atcf_id, start_year, date,
+      latitude, longitude, wind, STORM_GENESIS_DATE_UTC
+    ),
+    ~ !is.na(.x)
+  ))
 
-centroid_dir <- here(int_dir, "03_pop_centroids")
+centroid_dir <- here(int_dir, "01_pop", "c_pop_centroids")
 centroid_files <- sort(list.files(
   centroid_dir,
-  pattern = "\\.csv$", full.names = TRUE
+  pattern = "\\.parquet$", full.names = TRUE
 ))
-
-who_key <- here(raw_dir, "who-regions.csv") |>
-  read_csv(show_col_types = FALSE) |>
-  rename(who_region = `World regions according to WHO`) |>
-  mutate(who_region = stringr::str_remove(who_region, " \\(WHO\\)"))
-
-adm2_key <- here(raw_dir, "geoBoundariesCGAZ_ADM2.geojson") |>
-  sf::read_sf() |>
-  rename(Code = shapeGroup, adm2_id = shapeID) |>
-  sf::st_drop_geometry() |>
-  select(adm2_id, Code, shapeName) |>
-  distinct() |>
-  left_join(who_key, by = c("Code")) |>
-  select(-Year) |>
-  mutate(
-    who_region = case_when(
-      Code == "TWN" ~ "Western Pacific",
-      Code == "VCT" ~ "Americas",
-      Code == "GRL" | Code == "XKX" | Code == "LIE" ~ "Europe",
-      Entity == "Gaza Strip" | Entity == "West Bank" ~ "Eastern Mediterranean",
-      TRUE ~ who_region
-    ),
-    Entity = case_when(
-      Code == "TWN" ~ "Taiwan",
-      Code == "VCT" ~ "Saint Vincent and the Grenadines",
-      Code == "GRL" ~ "Greenland",
-      Code == "XKX" ~ "Republic of Kosovo",
-      Code == "LIE" ~ "Liechtenstein",
-      Code == "VAT" ~ "Vatican City State",
-      TRUE ~ Entity
-    )
-  )
-
-# NAs in adm2_key
-adm2_key_nas <- adm2_key[!complete.cases(adm2_key), ]
 
 # Helper fns -------------------------------------------------------------------
 gen_track_data <- function(centroid_file) {
@@ -144,8 +118,12 @@ gen_track_data <- function(centroid_file) {
 
   log_info("Generating track data for {year}...")
 
-  adm2_points <- read_csv(centroid_file, show_col_types = FALSE) |>
-    rename(gridid = shapeID, glat = weighted_y, glon = weighted_x) |>
+  adm2_points <- arrow::read_parquet(centroid_file) |>
+    rename(
+      gridid = ADM2_ID,
+      glat = POP_CENTROID_LAT,
+      glon = POP_CENTROID_LON
+    ) |>
     select(gridid, glat, glon)
 
   log_info("  * Filtering storms (>= 2 obs, >=1 wind radius for {year})...")
@@ -158,6 +136,9 @@ gen_track_data <- function(centroid_file) {
   log_info("  * Interpolating storm tracks to every 15min...")
   hurr_tracks_interp <- hurr_tracks_sub |>
     mutate(date_time = ymd_hm(date)) |>
+    # unwrap_lon() below and first(date_time) both depend on row order, so make
+    # the chronological ordering explicit rather than inheriting IBTrACS's.
+    arrange(unique_identifier, date_time) |>
     group_by(unique_identifier) |>
     mutate(
       start_time = first(date_time),
@@ -165,7 +146,10 @@ gen_track_data <- function(centroid_file) {
       track_time_simple = as.numeric(track_time)
     ) |>
     ungroup() |>
-    group_by(unique_identifier, storm_id, usa_atcf_id, start_time) |>
+    group_by(
+      unique_identifier, storm_id, usa_atcf_id,
+      STORM_GENESIS_DATE_UTC, start_time
+    ) |>
     tidyr::nest() |>
     mutate(
       interp_time = purrr::map(data, ~ seq(
@@ -173,7 +157,12 @@ gen_track_data <- function(centroid_file) {
         to = last(.x$track_time_simple),
         by = 0.25
       )),
-      # Interpolate lat/lon w/natural cubic splines
+      # Interpolate lat/lon w/natural cubic splines. Longitude is unwrapped
+      # first: raw IBTrACS longitudes jump 179.9 -> -179.8 at the antimeridian,
+      # and a spline through that discontinuity sweeps across the whole globe.
+      # The result is deliberately left unwrapped -- tclon is never written out,
+      # and every consumer of it (spDists, the bearing atan2) works on longitude
+      # differences inside trig fns, so a +/-360 offset is immaterial.
       interp_lat = purrr::map2(data, interp_time, ~ interpolate_spline(
         x = .x$track_time_simple,
         y = .x$latitude,
@@ -181,7 +170,7 @@ gen_track_data <- function(centroid_file) {
       )),
       interp_lon = purrr::map2(data, interp_time, ~ interpolate_spline(
         x = .x$track_time_simple,
-        y = .x$longitude,
+        y = unwrap_lon(.x$longitude),
         new_x = .y
       ))
     ) |>
@@ -190,7 +179,8 @@ gen_track_data <- function(centroid_file) {
     ungroup() |>
     mutate(date = start_time + minutes(60 * interp_time)) |>
     select(
-      unique_identifier, storm_id:usa_atcf_id, date, interp_lat:interp_lon
+      unique_identifier, storm_id, usa_atcf_id, STORM_GENESIS_DATE_UTC, date,
+      interp_lat:interp_lon
     ) |>
     rename(
       tclat = interp_lat,
@@ -201,11 +191,15 @@ gen_track_data <- function(centroid_file) {
     storm_tracks <- subset(hurr_tracks_interp, unique_identifier == sid)
     this_storm <- storm_tracks$storm_id[1]
     this_id <- storm_tracks$usa_atcf_id[1]
+    this_genesis_date <- storm_tracks$STORM_GENESIS_DATE_UTC[1]
 
     # Calculate distance from county center to storm path (returns dist in km)
+    # tclon is unwrapped (see the spline above); great-circle distance is
+    # unaffected by the offset, but hand sp values inside [-180, 180) anyway.
+    storm_lons <- wrap_lon(storm_tracks$tclon)
     storm_county_distances <- spDists(
       as.matrix(adm2_points[, c("glon", "glat")]),
-      as.matrix(storm_tracks[, c("tclon", "tclat")]),
+      cbind(storm_lons, storm_tracks$tclat),
       longlat = TRUE
     )
 
@@ -216,15 +210,16 @@ gen_track_data <- function(centroid_file) {
       mutate(
         closest_date = storm_tracks$date[min_locs],
         storm_lat = storm_tracks$tclat[min_locs],
-        storm_long = storm_tracks$tclon[min_locs],
+        storm_long = storm_lons[min_locs],
         storm_dist = min_dists,
         storm_id = this_storm,
         usa_atcf_id = this_id,
+        STORM_GENESIS_DATE_UTC = this_genesis_date,
         unique_identifier = sid
       ) |>
       select(
         gridid, storm_id, usa_atcf_id,
-        unique_identifier, closest_date, storm_dist
+        STORM_GENESIS_DATE_UTC, unique_identifier, closest_date, storm_dist
       ) |>
       rename(adm2_id = gridid)
 
@@ -263,6 +258,31 @@ gen_track_data <- function(centroid_file) {
   closest_dist_df <- storms_to_be_included |>
     left_join(closest_dist, by = c("unique_identifier", "adm2_id"))
 
+  included_storms <- unique(closest_dist_df$unique_identifier)
+
+  log_info("  * Writing raw evaluated storm tracks for {year}...")
+  storm_tracks_output <- hurr_tracks_sub |>
+    filter(unique_identifier %in% included_storms) |>
+    arrange(unique_identifier, ISO_TIME) |>
+    transmute(
+      STORM_ID = unique_identifier,
+      ISO_TIME = ISO_TIME,
+      LAT = latitude,
+      LON = wrap_lon(longitude),
+      USA_WIND = wind,
+      USA_PRES = USA_PRES,
+      USA_STATUS = USA_STATUS,
+      USA_RMW = USA_RMW,
+      BASIN = BASIN,
+      SEASON = SEASON
+    )
+
+  arrow::write_parquet(
+    storm_tracks_output,
+    here(storm_tracks_dir, paste0(year, ".parquet")),
+    compression = "gzip"
+  )
+
   log_info("  * Applying stormwindmodel to calc wind info...")
   if (num_workers > 1L) {
     plan(multisession, workers = num_workers)
@@ -274,7 +294,7 @@ gen_track_data <- function(centroid_file) {
   # apply stormwindmodel to calculate wind info
   storms <- unique(closest_dist_df$unique_identifier)
   storm_id_table <- closest_dist_df |>
-    select(storm_id, usa_atcf_id, unique_identifier) |>
+    select(storm_id, usa_atcf_id, unique_identifier, STORM_GENESIS_DATE_UTC) |>
     distinct()
 
   adm2_points$glandsea <- TRUE
@@ -287,6 +307,9 @@ gen_track_data <- function(centroid_file) {
     usa_atcf_id <- storm_id_table$usa_atcf_id[
       storm_id_table$unique_identifier == sid
     ]
+    storm_genesis_date_utc <- storm_id_table$STORM_GENESIS_DATE_UTC[
+      storm_id_table$unique_identifier == sid
+    ]
 
     get_grid_winds(
       hurr_track = storm_track,
@@ -296,7 +319,8 @@ gen_track_data <- function(centroid_file) {
       mutate(
         sid = sid,
         storm_id = storm_id,
-        usa_atcf_id = usa_atcf_id
+        usa_atcf_id = usa_atcf_id,
+        STORM_GENESIS_DATE_UTC = storm_genesis_date_utc
       )
   }
 
@@ -312,14 +336,29 @@ gen_track_data <- function(centroid_file) {
   log_info("  * Joining storm_winds and closes_dist...")
   storm_winds_dat <- data.table::rbindlist(storm_winds) |>
     left_join(
-      closest_dist |> select(-storm_id, -usa_atcf_id),
+      closest_dist |> select(-storm_id, -usa_atcf_id, -STORM_GENESIS_DATE_UTC),
       by = c("adm2_id", "sid" = "unique_identifier")
-    ) |>
-    left_join(adm2_key, by = c("adm2_id"))
+    )
+
+  output_df <- storm_winds_dat |>
+    transmute(
+      ADM2_ID = adm2_id,
+      STORM_ID = sid,
+      DATETIME_STORM_CLOSEST = closest_date,
+      DATETIME_MAX_WIND = date_time_max_wind,
+      STORM_DIST_KM = storm_dist,
+      VMAX_SUST_MS = vmax_sust,
+      SUST_DUR_MINUTES = sust_dur,
+      VMAX_GUST_MS = vmax_gust,
+      GUST_DUR_MINUTES = gust_dur,
+      STORM_NAME = storm_id,
+      USA_ATCF_ID = usa_atcf_id,
+      STORM_GENESIS_DATE_UTC = STORM_GENESIS_DATE_UTC
+    )
 
   log_info("  * Writing {year}.parquet...")
   arrow::write_parquet(
-    storm_winds_dat,
+    output_df,
     here(output_dir, paste0(year, ".parquet")),
     compression = "gzip"
   )

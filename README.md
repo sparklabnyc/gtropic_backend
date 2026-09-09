@@ -63,7 +63,41 @@ docker build --target prod -t \
 
 [^3]: Note that building the Docker image may take a while the first time (~23min on 2024 MacBook Pro with M4 Max chip). Subsequent builds are much faster due to Docker's layer caching, but there is also no need to rebuild the image unless changes have been made to any of the following files since your last build: `renv.lock`, `.Rprofile`, `.stormwindmodel_sha`, `renv/activate.R`, `renv/settings.json`, `Dockerfile`, `.dockerignore`, `run_gtropic_pipeline.sh`, or any of the `src/` files.
 
-### 6. Run the pipeline
+### 6. (For developers only) Download the historical precipitation data
+
+For developers, so you don't need to redownload gigabytes and gigabytes of raw hourly precipitation data, you should download the intermediate yearly precipitation parquet files. First, create and move into the directory those files will reside in with:
+```bash
+mkdir -p data/intermediate/04_precip/g_hourly_precip_data_per_year
+cd data/intermediate/04_precip/g_hourly_precip_data_per_year
+```
+Next, use `rclone` (setup if needed) to download the data from Google Drive:
+```bash
+rclone copy -P google_drive:"world_summaries_precip_compressed" . --drive-shared-with-me
+```
+At this point, remove the unnecessary shapefiles dir with:
+```bash
+rm -rf shapefiles
+```
+Rename the files to remove their redundant prefixes:
+```bash
+find . -maxdepth 2 -type f -name '*.parquet' -path './[0-9][0-9][0-9][0-9]/*.parquet' -exec sh -c '
+for f do
+  d=${f%/*}
+  y=${d##*/}
+  mv -- "$f" "$d/$y.parquet"
+done
+' sh {} +
+```
+And finally, move the files up to the current dir from their sub dirs:
+```bash
+find . -mindepth 2 -maxdepth 2 -type f -name '*.parquet' -exec mv -n {} . \; && find . -mindepth 1 -maxdepth 1 -type d -regex './[0-9]{4}' -empty -delete
+```
+And delete the leftover sub dirs:
+```bash
+rm -rf */
+```
+
+### 7. Run the pipeline
 Run the pipeline with:[^4]
 ```bash
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
@@ -79,7 +113,7 @@ docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
 
 As the pipeline runs, a logfile should capture the pipeline's output in the `logs/` directory. The current run's logfile will be named using the New York date and time that the `docker run` command was executed. Data products are written in the `data/` directory. From scratch, the pipeline takes ~3 hours to run from start to finish on a 2024 MacBook Pro with M4 Max chip. Subsequent runs will need to process less data and will be on the order of minutes.
 
-### 7. Clean up
+### 8. Clean up
 
 There shouldn't be any clean up required, but periodically it may be a good idea to run `docker system df` to inspect the overall disk space Docker is taking up with images/containers, and then `docker system prune` to remove anything unused — stopped containers, dangling images no longer needed, unused networks, etc. Use `docker rmi <image_name:version>` to remove old, no longer needed images. Read the gtropic [Docker cheatsheet](man/help_pages/docker_cheatsheet.md) for more helpful Docker commands. Cleanup can also be done via the UI provided by the Docker Desktop app.
 
@@ -236,23 +270,23 @@ gtropic_backend/
 ├── requirements.txt                  # pip-readable Python deps (edited by pip-compile)
 # Pipeline code:
 ├── src/                              # Directory with core gtropic pipeline scripts
-│   ├── 06_helpers/                   # Directory containing helper scripts needed by script 06
+│   ├── helpers/                      # Shared utilities and step-specific helper scripts
+│   │   ├── download/                  # Helper scripts used by script 00
+│   │   ├── pop_and_adm2/             # Helper scripts used by script 01
+│   │   ├── wind/                     # Helper scripts used by script 02
+│   │   ├── precip/                   # Helper scripts used by script 04
+│   │   ├── DataverseClient.py        # Python class to communicate w/Dataverse API
+│   │   ├── files_differ.py           # Helper fns checking updates to raw data files
+│   │   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
+│   │   ├── utils.py                  # Shared helper fns used across Python scripts
+│   │   └── utils.R                   # Shared helper fns used across R scripts
 │   ├── 00_download_raw_data.sh       # Downloads raw input datasets
-│   ├── 01_interpolate_pop_raster.R   # Interpolates population raster data
-│   ├── 02_process_pop_data.R         # Processes population datasets per ADM2
-│   ├── 03_calc_pop_centroids.R       # Computes population-weighted centroids
-│   ├── 04_gen_best_track_data.R      # Models and generates wind exposure data
-│   ├── 05_gen_wr_track_data.R        # Models and generates wind radii exposure data
-│   ├── 06_precip_pipeline.sh         # Orchestrates precipitation download, parquet generation, and cleanup
-│   ├── 07_gen_flood_data.py          # Collates flooding exposure data
-│   ├── 08_stage_data_for_hdv.R       # Cleans up data files in preparation for hdv (TODO)
-│   ├── 09_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
-│   ├── 10_notify.py                  # Sends pipeline success/failure notification emails
-│   ├── DataverseClient.py            # Python class to communicate w/Dataverse API
-│   ├── files_differ.py               # Helper fns checking updates to raw data files
-│   ├── stormwindmodel_dependencies.R # Lists stormwindmodel dependencies for renv
-│   ├── utils.py                      # Shared helper fns used across Python scripts
-│   └── utils.R                       # Shared helper fns used across R scripts
+│   ├── 01_process_pop_adm2_data.sh   # Orchestrates population and ADM2 data processing
+│   ├── 02_process_wind_data.sh       # Orchestrates wind exposure data processing
+│   ├── 03_process_flood_data.py      # Collates flooding exposure data
+│   ├── 04_process_precip_data.sh     # Orchestrates precipitation download, parquet generation, and cleanup
+│   ├── 05_validate_dataset.py        # Runs full-dataset QA checks before upload
+│   └── 06_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
 ├── docker_entrypoint.sh              # Stages mounted secrets and launches the container command
 ├── run_gtropic_pipeline.sh           # Script to orchestrate & execute full pipeline, called by entrypoint
 # GitHub Actions config:
@@ -283,26 +317,26 @@ Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Ma
 - [x] 6/24: [LGC] Population data by adm2 integrated into backend
 - [x] 6/24: [LGC] File diff scripting finished
 - [x] 6/25: [G-TROPIC MTG]
-- [ ] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
-- [ ] 6/29: [ALL] Variable names standardized (provenance clear)
+- [x] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
+- [x] 6/29: [ALL] Variable names standardized (provenance clear)
 - [ ] 6/29: [LGC] Draft of `get_data()` finished for frontend (dates, geography (continent, WHO region, etc), list columns to handle windows)
 - [ ] 6/29: [LGC] Draft of `plot_data()` started for frontend
 - [ ] 6/29: [LGC] Frontend package vignettes outlined (`get_data()`, `plot_data()`, versioning)
-- [ ] 6/29: [MA] Spring 2026 P30 presentation
+- [x] 6/29: [MA] Spring 2026 P30 presentation
 - [ ] 7/01: [LGC] Harvard Dataverse has data uploaded privately
-- [ ] 7/01: [MA] Raw data source URLs compiled for licensing research
+- [x] 7/01: [MA] Raw data source URLs compiled for licensing research
 - [ ] 7/01: [LJ, MA] Sanity checks for unrealistic values for exposures outlined (to be implemented as unit tests that email maintainers flagging unusual values, edge-case testing, etc.)
-- [ ] 7/02: [G-TROPIC MTG]
+- [x] 7/02: [G-TROPIC MTG]
 - [x] 7/08: [MA, LGC] Backend email functionality implemented
 - [ ] 7/08: [MA, LGC] LGC given remote ssh access to SPARKY
-- [ ] 7/08: [SPARK lab member] Licensing checks for raw data sources completed
+- [x] 7/08: [SPARK lab member] Licensing checks for raw data sources completed
 - [ ] 7/08: [SPARK lab member] Second SPARKY lab computer test of backend complete
-- [ ] 7/09: [G-TROPIC MTG]
+- [x] 7/09: [G-TROPIC MTG]
 - [ ] 7/15: [MA, LGC] Cron scheduler implemented for backend to run on SPARKY computer 3x/wk
 - [ ] 7/15: [MA, LJ, LGC] Draft of `plot_data()` finished for frontend
 - [ ] 7/15: [LGC] Harvard Dataverse repo goes public
-- [ ] 7/16: [G-TROPIC MTG]
-- [ ] 7/23: [G-TROPIC MTG] (LGC away)
+- [x] 7/16: [G-TROPIC MTG]
+- [x] 7/23: [G-TROPIC MTG] (LGC away)
 - [ ] 7/30: [G-TROPIC MTG]
 - [ ] 8/05: [LGC] Frontend package vignette drafts completed
 - [ ] 8/05: [LGC] Frontend package documentation website completed

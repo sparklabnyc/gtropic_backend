@@ -5,8 +5,8 @@ suppressPackageStartupMessages({
   library(future)
   library(furrr)
 })
-source(here("src", "utils.R"))
-init_logging("01")
+source(here("src", "helpers", "utils.R"))
+init_logging("1a")
 terra::terraOptions(progress = 0)
 
 # Argument parsing -------------------------------------------------------------
@@ -45,7 +45,11 @@ if (args$num_workers > max_workers) {
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "01_interpolated_pop_data")
+output_dir <- here(
+  int_dir,
+  "01_pop",
+  "a_interpolated_pop_rasters"
+)
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 current_year <- as.integer(

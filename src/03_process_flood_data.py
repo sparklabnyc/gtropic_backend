@@ -1,5 +1,5 @@
 """
-07_gen_flood_data.py
+03_process_flood_data.py
 Generates flood exposure metrics per ADM2 per flood event for each year 2000-2026
 
 Metrics:
@@ -7,14 +7,16 @@ Metrics:
   2. prop_flooded_area = area of (flood ∩ ADM2) / total ADM2 area
   3. pop_cent_flooded  = 1 if ADM2 population centroid falls within flood polygon, else 0
 
-Population sums use exactextract for area-weighted (fractional-pixel) extraction.
-Only rows where prop_flooded_area > 0 are kept.
+Flooded-population numerators use exactextract for area-weighted
+(fractional-pixel) extraction. Total ADM2 population denominators are read from
+data/final/01_pop/{year}.parquet.
 
-Output: data/final/flood/{year}.parquet, columns:
-  adm2_id, adm2_name, adm0_name, uuid, start_date, end_date,
-  prop_flooded_area, prop_flooded_pop, pop_cent_flooded
+Output: data/final/03_flood/{year}.parquet, columns:
+  ADM2_ID, FLOOD_ID, FLOOD_START_DATE, FLOOD_END_DATE,
+  PROP_FLOODED_AREA, PROP_FLOODED_POP, FLOODED_POP_CENTROID
 
-Years are auto-discovered from data/intermediate/01_interpolated_pop_data/*.tif unless --years
+Years are auto-discovered from
+data/intermediate/01_pop/a_interpolated_pop_rasters/*.tif unless --years
 is passed. Already-existing outputs are skipped. Run with --help for CLI options.
 """
 
@@ -37,7 +39,7 @@ from shapely.strtree import STRtree
 from exactextract import exact_extract
 
 # Import utils for logging and root directory
-from utils import init_logging, ROOT_DIR
+from helpers.utils import init_logging, ROOT_DIR
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 RAW_DIR = ROOT_DIR / "data" / "raw"
@@ -47,14 +49,14 @@ FINAL_DIR = ROOT_DIR / "data" / "final"
 FLOOD_PARQUET = RAW_DIR / "groundsource_2026.parquet"
 ADM2_GEOJSON = RAW_DIR / "geoBoundariesCGAZ_ADM2.geojson"
 ADM2_CACHE = INT_DIR / "adm2_boundaries.cached.parquet"
-POP_GRID_DIR = INT_DIR / "01_interpolated_pop_data"
-POP_CENTROID_DIR = INT_DIR / "03_pop_centroids"
-OUTPUT_DIR = FINAL_DIR / "flood"
+POP_GRID_DIR = INT_DIR / "01_pop" / "a_interpolated_pop_rasters"
+POP_DIR = FINAL_DIR / "01_pop"
+FLOOD_OUTPUT_DIR = FINAL_DIR / "03_flood"
 
 EQUAL_AREA_CRS = "ESRI:54009"  # Mollweide — global equal-area
 
 # ── Logging ───────────────────────────────────────────────────────────────────
-init_logging("07")
+init_logging("03")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -130,15 +132,13 @@ def pop_sum_batch(geoms, raster_path: str, crs: str = "EPSG:4326") -> list[float
 
 
 OUTPUT_COLUMNS = [
-    "adm2_id",
-    "adm2_name",
-    "adm0_name",
-    "uuid",
-    "start_date",
-    "end_date",
-    "prop_flooded_area",
-    "prop_flooded_pop",
-    "pop_cent_flooded",
+    "ADM2_ID",
+    "FLOOD_ID",
+    "FLOOD_START_DATE",
+    "FLOOD_END_DATE",
+    "PROP_FLOODED_AREA",
+    "PROP_FLOODED_POP",
+    "FLOODED_POP_CENTROID",
 ]
 
 
@@ -153,7 +153,7 @@ def _worker_init(queue: multiprocessing.Queue) -> None:
     through the real handlers — eliminating interleaved output entirely.
 
     Note: on 'spawn' platforms (macOS, Windows) this module is re-imported in
-    each worker, so init_logging("07") fires again and installs a fresh
+    each worker, so init_logging("03") fires again and installs a fresh
     StreamHandler before we arrive here.  On 'fork' platforms (Linux) the
     handler is inherited.  Either way, clearing root.handlers and installing the
     QueueHandler is correct and sufficient.
@@ -203,8 +203,8 @@ def _gen_flood_data_inner(year: int) -> Path:
     logging.info(f"Generating flood data for {year}...")
 
     pop_raster_path = str(POP_GRID_DIR / f"{year}.tif")
-    pop_centroid_csv = POP_CENTROID_DIR / f"{year}.csv"
-    output_path = OUTPUT_DIR / f"{year}.parquet"
+    pop_path = POP_DIR / f"{year}.parquet"
+    output_path = FLOOD_OUTPUT_DIR / f"{year}.parquet"
 
     # 1. Flood events for this year (pyarrow predicate pushdown — prunes row groups).
     # A flood is assigned to the year of its start_date and kept whole, even if
@@ -234,11 +234,31 @@ def _gen_flood_data_inner(year: int) -> Path:
     adm2_gdf = load_adm2()
     logging.info(f"  * ADM2 units: {len(adm2_gdf)}")
 
-    # 3. Population centroids
-    pop_df = pd.read_csv(pop_centroid_csv)
+    # 3. Population totals and centroids
+    pop_df = pd.read_parquet(pop_path)
+    missing_cols = {
+        "ADM2_ID",
+        "POP",
+        "POP_CENTROID_LON",
+        "POP_CENTROID_LAT",
+    } - set(pop_df.columns)
+    if missing_cols:
+        raise ValueError(f"{pop_path} missing required columns: {sorted(missing_cols)}")
+
+    duplicate_mask = pop_df["ADM2_ID"].duplicated(keep="first")
+    if duplicate_mask.any():
+        logging.warning(
+            f"  * {pop_path.name}: dropping {duplicate_mask.sum()} duplicate "
+            "ADM2_ID population row(s)"
+        )
+        pop_df = pop_df.loc[~duplicate_mask].copy()
+
+    adm2_total_pop = dict(zip(pop_df["ADM2_ID"], pop_df["POP"]))
     pop_cents = gpd.GeoDataFrame(
         pop_df,
-        geometry=gpd.points_from_xy(pop_df["weighted_x"], pop_df["weighted_y"]),
+        geometry=gpd.points_from_xy(
+            pop_df["POP_CENTROID_LON"], pop_df["POP_CENTROID_LAT"]
+        ),
         crs="EPSG:4326",
     )
 
@@ -260,27 +280,16 @@ def _gen_flood_data_inner(year: int) -> Path:
 
     adm2_area_tree = STRtree(adm2_eq.geometry)
 
-    # 6. Centroid-in-flood map: ADM2 shapeID → set of flood uuids that contain it.
+    # 6. Centroid-in-flood map: ADM2_ID -> set of flood uuids that contain it.
     # Single bulk STRtree query over all centroids; no pre-filter needed.
     cent_hits = flood_tree.query(pop_cents.geometry.values, predicate="within")
-    shape_ids = pop_cents["shapeID"].to_numpy()
+    shape_ids = pop_cents["ADM2_ID"].to_numpy()
     flood_uuids = flood_year["uuid"].to_numpy()
     cent_to_flood_uuids: dict[str, set] = {}
     for ci, fi in zip(cent_hits[0], cent_hits[1]):
         cent_to_flood_uuids.setdefault(shape_ids[ci], set()).add(flood_uuids[fi])
 
-    # 7. Total ADM2 population (exactextract, area-weighted)
-    logging.info("  * Computing total ADM2 population (exactextract)...")
-    totals_df = exact_extract(
-        rast=pop_raster_path,
-        vec=candidate_adm2,
-        ops=["sum"],
-        include_cols=["shapeID"],
-        output="pandas",
-    )
-    adm2_total_pop = dict(zip(totals_df["shapeID"], totals_df["sum"]))
-
-    # 8. Main loop: per-flood, batch pop over intersecting ADM2s
+    # 7. Main loop: per-flood, batch pop over intersecting ADM2s
     logging.info("  * Computing metrics per ADM2 x flood event...")
     records = []
     for i, flood_eq_row in flood_eq.iterrows():
@@ -298,8 +307,6 @@ def _gen_flood_data_inner(year: int) -> Path:
                 continue
             area_total = adm2_eq_row["area_total_m2"]
             prop_area = float(inter_eq.area / area_total) if area_total > 0 else np.nan
-            if not (prop_area > 0):
-                continue
 
             inter_wgs = polygonal_part(
                 adm2_wgs_row.geometry.intersection(flood_wgs_row.geometry)
@@ -330,26 +337,25 @@ def _gen_flood_data_inner(year: int) -> Path:
             if pop_total != pop_total:  # NaN guard
                 pop_total = 0.0
             prop_pop = float(pop_flooded / pop_total) if pop_total > 0 else np.nan
-            cent_flag = int(
+            cent_flag = bool(
                 shape_id in cent_to_flood_uuids
                 and uuid in cent_to_flood_uuids[shape_id]
             )
 
             records.append(
                 {
-                    "adm2_id": shape_id,
-                    "adm2_name": s["adm2_eq"].get("shapeName"),
-                    "adm0_name": s["adm2_eq"].get("shapeGroup"),
-                    "uuid": uuid,
-                    "start_date": start_date,
-                    "end_date": end_date,
-                    "prop_flooded_area": s["prop_area"],
-                    "prop_flooded_pop": prop_pop,
-                    "pop_cent_flooded": cent_flag,
+                    "ADM2_ID": shape_id,
+                    "FLOOD_ID": uuid,
+                    "FLOOD_START_DATE": start_date,
+                    "FLOOD_END_DATE": end_date,
+                    "PROP_FLOODED_AREA": s["prop_area"],
+                    "PROP_FLOODED_POP": prop_pop,
+                    "FLOODED_POP_CENTROID": cent_flag,
                 }
             )
 
     result = pd.DataFrame(records, columns=OUTPUT_COLUMNS)
+
     logging.info(f"  * Writing {output_path.name} ({len(result)} rows)...")
     result.to_parquet(output_path, compression="gzip")
     return output_path
@@ -370,7 +376,8 @@ def main() -> None:
         metavar="YYYY-YYYY",
         help=(
             "Year range to process (e.g. 2000-2026). "
-            "Defaults to all years discovered from data/intermediate/01_interpolated_pop_data/*.tif."
+            "Defaults to all years discovered from "
+            "data/intermediate/01_pop/a_interpolated_pop_rasters/*.tif."
         ),
     )
     parser.add_argument(
@@ -394,14 +401,25 @@ def main() -> None:
         args.num_workers = max_workers
     args.num_workers = max(1, args.num_workers)
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    FLOOD_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     all_years = args.years if args.years is not None else discover_years()
     if not all_years:
         logging.error("No years to process (no --years passed and no pop_*.tif found).")
         sys.exit(1)
 
-    done_set = {y for y in all_years if (OUTPUT_DIR / f"{y}.parquet").exists()}
+    pop_years = {
+        int(p.stem) for p in POP_DIR.glob("*.parquet") if re.fullmatch(r"\d{4}", p.stem)
+    }
+    missing_pop = sorted(set(all_years) - pop_years)
+    for year in missing_pop:
+        logging.warning(f"Skipping {year}; missing data/final/01_pop/{year}.parquet")
+    all_years = [year for year in all_years if year in pop_years]
+    if not all_years:
+        logging.error("No years to process after checking required population inputs.")
+        sys.exit(1)
+
+    done_set = {y for y in all_years if (FLOOD_OUTPUT_DIR / f"{y}.parquet").exists()}
     pending = [y for y in all_years if y not in done_set]
 
     logging.info(f"{len(done_set)}/{len(all_years)} output files already exist")

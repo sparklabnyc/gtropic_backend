@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 set -u
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$REPO_ROOT" || exit
 
-LOGGING_CONFIG="logging_config.json"
+LOGGING_CONFIG="${REPO_ROOT}/logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
 TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
 TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
-PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/06_precip"
-FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/precip"
+PRECIP_CSV_DIR="${REPO_ROOT}/data/intermediate/04_precip/f_extract_precip_by_adm2"
+HOURLY_PRECIP_DIR="${REPO_ROOT}/data/intermediate/04_precip/g_hourly_precip_data_per_year"
+FINAL_PRECIP_DIR="${REPO_ROOT}/data/final/04_precip"
 TRACKER_FILE="${REPO_ROOT}/data/raw/era5_precip/latest_downloaded.txt"
 
-log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [6d] $*" >&2; }
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [4d] $*" >&2; }
+
+year_is_complete() {
+  local year="$1"
+  [ -f "${HOURLY_PRECIP_DIR}/${year}.parquet" ] || [ -f "${FINAL_PRECIP_DIR}/${year}.parquet" ]
+}
 
 LOOKBACK_DAYS=6
 
@@ -71,9 +77,9 @@ PY
 
 PREV_YEAR_MISSING=()
 CHECK_PREV_YEAR=0
-if [ ! -f "${FINAL_PRECIP_DIR}/${PREVIOUS_YEAR}.parquet" ]; then
+if ! year_is_complete "$PREVIOUS_YEAR"; then
   CHECK_PREV_YEAR=1
-elif [ -n "$TRACKER_YEAR" ] && [ "$TRACKER_YEAR" -lt "$CURRENT_YEAR" ]; then
+elif [ -n "$TRACKER_YEAR" ] && [ "$TRACKER_YEAR" -lt "$CURRENT_YEAR" ] && [ ! -f "${HOURLY_PRECIP_DIR}/${PREVIOUS_YEAR}.parquet" ]; then
   CHECK_PREV_YEAR=1
 fi
 
@@ -98,6 +104,9 @@ fi
 
 CURR_YEAR_MISSING=()
 CURR_YEAR_DIR="${PRECIP_CSV_DIR}/${CURRENT_YEAR}"
+
+# The current year is still active, so keep checking for missing daily inputs
+# even if an hourly or final parquet already exists.
 mkdir -p "$CURR_YEAR_DIR"
 CUTOFF_DAY_OF_YEAR=$(get_day_of_year "$CUTOFF_DATE")
 

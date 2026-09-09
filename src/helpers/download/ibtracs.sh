@@ -5,7 +5,7 @@
 
 IBTRACS_FILE="ibtracs.since1980.list.v04r01.csv"
 IBTRACS_URL="https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/${IBTRACS_FILE}"
-IBTRACS_CHANGED_YEARS_SCRIPT="${REPO_ROOT}/src/00_helpers/ibtracs_changed_years.py"
+IBTRACS_CHANGED_YEARS_SCRIPT="${REPO_ROOT}/src/helpers/download/ibtracs_changed_years.py"
 
 download_ibtracs_to_dir() {
     local dest_dir="$1"
@@ -75,23 +75,51 @@ remove_year_files_by_list() {
 
 cleanup_ibtracs_downstream_files() {
     if [[ "${#IBTRACS_BT04_CHANGED_YEARS[@]}" -gt 0 ]]; then
-        log " * IBTrACS changed years for data/final/04: ${IBTRACS_BT04_CHANGED_YEARS[*]}"
+        log " * IBTrACS changed years for best-track wind data: ${IBTRACS_BT04_CHANGED_YEARS[*]}"
         remove_year_files_by_list \
-            "${REPO_ROOT}/data/final/04_wind_exposure_data" \
+            "${REPO_ROOT}/data/intermediate/02_wind/a_best_track_data" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/exposures" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/storm_metadata" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/storm_tracks" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/zero_pairs" \
             ".parquet" \
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"
     else
-        log " * IBTrACS changed years for data/final/04: none"
+        log " * IBTrACS changed years for best-track wind data: none"
     fi
 
     if [[ "${#IBTRACS_WR05_CHANGED_YEARS[@]}" -gt 0 ]]; then
-        log " * IBTrACS changed years for data/final/05: ${IBTRACS_WR05_CHANGED_YEARS[*]}"
+        log " * IBTrACS changed years for wind-radii data: ${IBTRACS_WR05_CHANGED_YEARS[*]}"
         remove_year_files_by_list \
-            "${REPO_ROOT}/data/final/05_wr_wind_exposure_data" \
+            "${REPO_ROOT}/data/intermediate/02_wind/b_wind_radii_data" \
+            ".parquet" \
+            "${IBTRACS_WR05_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/exposures" \
+            ".parquet" \
+            "${IBTRACS_WR05_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/storm_metadata" \
+            ".parquet" \
+            "${IBTRACS_WR05_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/zero_pairs" \
             ".parquet" \
             "${IBTRACS_WR05_CHANGED_YEARS[@]}"
     else
-        log " * IBTrACS changed years for data/final/05: none"
+        log " * IBTrACS changed years for wind-radii data: none"
     fi
 }
 

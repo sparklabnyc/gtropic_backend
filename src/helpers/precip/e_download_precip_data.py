@@ -4,15 +4,12 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-_SRC_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(_SRC_DIR))
-
-from utils import ROOT_DIR, init_logging  # noqa: E402
+from helpers.utils import ROOT_DIR, init_logging  # noqa: E402
 
 # Constants --------------------------------------------------------------------
 _VARIABLE = "total_precipitation"
 _DNAME = "p"
-_TIME_SLOTS = ["00:00", "03:00", "06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]
+_TIME_SLOTS = [f"{h:02d}:00" for h in range(24)]
 
 _DATA_DIR = ROOT_DIR / "data" / "raw" / "era5_precip"
 _TRACKER_FILE = _DATA_DIR / "latest_downloaded.txt"
@@ -98,7 +95,7 @@ def _parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     import cdsapi
 
-    init_logging("6e")
+    init_logging("4e")
     args = _parse_args()
 
     if args.start_date > args.end_date:

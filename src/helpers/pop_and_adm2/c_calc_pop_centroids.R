@@ -6,10 +6,9 @@ suppressPackageStartupMessages({
   library(exactextractr)
   library(future)
   library(furrr)
-  library(readr)
 })
-source(here("src", "utils.R"))
-init_logging("03")
+source(here("src", "helpers", "utils.R"))
+init_logging("1c")
 options(exactextractr.progress = FALSE)
 terra::terraOptions(progress = 0)
 
@@ -28,7 +27,7 @@ parser$add_argument(
   help = paste(
     "Number of ADM2 polygons processed per chunk during raster extraction.",
     "Lower values (200-500) reduce peak memory use; higher values (500-2000)",
-    "are faster if RAM allows. Default: 1000."
+    "are faster if RAM allows. Default: 2000."
   )
 )
 parser$add_argument(
@@ -61,54 +60,11 @@ chunk_size <- args$chunk_size
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-output_dir <- here(int_dir, "03_pop_centroids")
+output_dir <- here(int_dir, "01_pop", "c_pop_centroids")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
-#' Calculate population-weighted centroids for a single year
-#'
-#' Loads a population raster, computes coordinate-weighted extraction across
-#' ADM2 polygons in chunks, and writes CSV of centroids to \code{output_dir}.
-#' For polygons where total population is zero, coordinates fall back to the
-#' geometric centroid supplied via \code{geo_centers}.
-#'
-#' @param pop_file   Character. Full path to a \code{.tif} population raster.
-#'   The year is parsed from the filename via \code{get_year_from_path()}.
-#' @param adm2_geojson An \code{sf} data frame of ADM2 polygons. Must contain
-#'   columns \code{shapeID}, \code{shapeGroup}, and \code{shapeName}.
-#' @param geo_centers A data frame with columns \code{shapeID}, \code{cen_x},
-#'   and \code{cen_y} giving geometric centroids used as fallbacks when a
-#'   polygon's total pop is zero (i.e. \code{weighted_x}/\code{weighted_y}
-#'   would be \code{NaN}).
-#' @param output_dir  Character. Directory in which to write the output CSV,
-#'   named \code{<year>.csv}.
-#' @param chunk_size  Integer. Number of ADM2 polygons to extract per chunk.
-#'   Smaller values lower peak memory; larger values improve throughput when RAM
-#'   allows. Default \code{2000}.
-#'
-#' @return Invisibly returns \code{NULL}. The side-effect is a CSV written to
-#'   \code{file.path(output_dir, paste0(year, ".csv"))} with columns:
-#'   \describe{
-#'     \item{shapeID}{ADM2 shape identifier.}
-#'     \item{country}{ISO country code (\code{shapeGroup}).}
-#'     \item{adm2}{ADM2 region name.}
-#'     \item{pop}{Total population within the polygon.}
-#'     \item{weighted_x}{Population-weighted longitude, or geometric centroid
-#'       longitude if total population is zero.}
-#'     \item{weighted_y}{Population-weighted latitude, or geometric centroid
-#'       latitude if total population is zero.}
-#'   }
-#'
-#' @examples
-#' \dontrun{
-#' process_year(
-#'   pop_file = "data/intermediate/01_interpolated_pop_data/1980.tif",
-#'   adm2_geojson = adm2_sf,
-#'   geo_centers = geo_centers_df,
-#'   output_dir = "data/intermediate/03_pop_centroids/",
-#'   chunk_size = 500L
-#' )
-#' }
+#' Calculate population-weighted centroids for a single year.
 process_year <- function(
   pop_file,
   adm2_geojson,
@@ -118,54 +74,78 @@ process_year <- function(
 ) {
   options(exactextractr.progress = FALSE)
   terra::terraOptions(progress = 0)
-  # Load raster
+
   pop_raster <- terra::rast(pop_file)
   names(pop_raster) <- "pop"
   year <- get_year_from_path(pop_file)
 
-  # Precompute coordinate-weighted rasters (once)
-  wx <- pop_raster * terra::init(pop_raster, "x")
-  wy <- pop_raster * terra::init(pop_raster, "y")
+  # Population-weighted spherical (unit-vector) mean. Each cell becomes a unit
+  # vector on the sphere and the weighted vector sum is converted back to
+  # lat/lon, so both coordinates come out of a single average rather than two
+  # independent 1-D means. That removes the +/-180 seam -- an arithmetic mean
+  # of longitude puts Fiji's Cakaudrove 3,285 km out into the Coral Sea -- and
+  # it subsumes the cos(latitude) meridian-convergence weighting that the US
+  # Census Bureau centre-of-population formula applies to longitude. Away from
+  # the antimeridian it reduces to that formula; across it, it stays correct.
+  lat_rad <- terra::init(pop_raster, "y") * (pi / 180)
+  lon_rad <- terra::init(pop_raster, "x") * (pi / 180)
+  cos_lat <- cos(lat_rad)
+  wx <- pop_raster * cos_lat * cos(lon_rad)
+  wy <- pop_raster * cos_lat * sin(lon_rad)
+  wz <- pop_raster * sin(lat_rad)
 
-  # Optional: force disk-backed rasters (safer for large data)
-  # wx <- terra::writeRaster(wx, tempfile(fileext = ".tif"), overwrite=TRUE) # nolint
-  # wy <- terra::writeRaster(wy, tempfile(fileext = ".tif"), overwrite=TRUE) # nolint
-
-  # Create chunk indices
   n <- nrow(adm2_geojson)
-
   starts <- seq(1, n, by = chunk_size)
   idx <- lapply(starts, function(s) s:min(s + chunk_size - 1, n))
 
-  # Process chunks
   results_list <- lapply(idx, function(i) {
     admin_chunk <- adm2_geojson[i, ]
 
     sum_pop <- exact_extract(pop_raster, admin_chunk, "sum", progress = FALSE)
-    sum_wx <- exact_extract(wx, admin_chunk, "sum", progress = FALSE)
-    sum_wy <- exact_extract(wy, admin_chunk, "sum", progress = FALSE)
+    sum_x <- exact_extract(wx, admin_chunk, "sum", progress = FALSE)
+    sum_y <- exact_extract(wy, admin_chunk, "sum", progress = FALSE)
+    sum_z <- exact_extract(wz, admin_chunk, "sum", progress = FALSE)
+
+    # Read both coordinates off the resultant vector. Longitude is its
+    # direction in the equatorial plane; latitude is its elevation above that
+    # plane, so longitudinal spread shrinks sqrt(x^2 + y^2) and nudges the
+    # latitude poleward -- the coupling a pair of independent 1-D means misses.
+    # atan2(0, 0) is 0, which would silently park a zero-population ADM2 at
+    # (0, 0), so NA both and let the geometric-centroid fallback below take it.
+    weighted_lon <- atan2(sum_y, sum_x) / (pi / 180)
+    weighted_lat <- atan2(sum_z, sqrt(sum_x^2 + sum_y^2)) / (pi / 180)
+    degenerate <- !is.finite(sum_pop) | sum_pop <= 0
+    weighted_lon[degenerate] <- NA_real_
+    weighted_lat[degenerate] <- NA_real_
 
     data.frame(
       shapeID = admin_chunk$shapeID,
-      country = admin_chunk$shapeGroup,
-      adm2 = admin_chunk$shapeName,
       pop = sum_pop,
-      weighted_x = sum_wx / sum_pop,
-      weighted_y = sum_wy / sum_pop
+      weighted_x = weighted_lon,
+      weighted_y = weighted_lat
     )
   })
 
   results_df <- do.call(rbind, results_list)
 
-  results_repl0_df <- results_df |>
+  output_df <- results_df |>
     left_join(geo_centers, by = "shapeID") |>
     mutate(
       weighted_x = coalesce(weighted_x, cen_x),
       weighted_y = coalesce(weighted_y, cen_y)
     ) |>
-    select(-cen_x, -cen_y)
+    transmute(
+      ADM2_ID = shapeID,
+      POP = pop,
+      POP_CENTROID_LON = weighted_x,
+      POP_CENTROID_LAT = weighted_y
+    )
 
-  write_csv(results_repl0_df, here(output_dir, paste0(year, ".csv")))
+  arrow::write_parquet(
+    output_df,
+    here(output_dir, paste0(year, ".parquet")),
+    compression = "gzip"
+  )
   invisible(NULL)
 }
 
@@ -190,13 +170,13 @@ geo_centers <- adm2_valid |>
   sf::st_drop_geometry() |>
   select(shapeID, cen_x, cen_y)
 
-pop_dir <- here(int_dir, "01_interpolated_pop_data")
+pop_dir <- here(int_dir, "01_pop", "a_interpolated_pop_rasters")
 pop_files <- sort(list.files(pop_dir, pattern = "\\.tif$", full.names = TRUE))
 
 # Build & filter jobs ----------------------------------------------------------
-# Skip files whose CSVs already exist
+# Skip files whose parquets already exist
 already_done <- vapply(pop_files, function(f) {
-  file.exists(here(output_dir, paste0(get_year_from_path(f), ".csv")))
+  file.exists(here(output_dir, paste0(get_year_from_path(f), ".parquet")))
 }, logical(1))
 pending_files <- pop_files[!already_done]
 
@@ -204,7 +184,6 @@ log_info("{sum(already_done)}/{length(pop_files)} output files already exist")
 log_info("{length(pending_files)} files to generate")
 
 # Set parallel plan from CLI args ----------------------------------------------
-# Switch to plan(sequential) for debugging.
 if (num_workers > 1L) {
   plan(multisession, workers = num_workers)
   log_info("using {num_workers} workers (multisession)")
@@ -219,6 +198,11 @@ results <- future_map(pending_files, function(pop_file) {
   tryCatch(
     {
       process_year(pop_file, adm2_geojson, geo_centers, output_dir, chunk_size)
+      # terra holds each year's derived rasters as temp files until the session
+      # ends, so a full 47-year run accumulates them and exhausts the disk part
+      # way through. Release them here to cap scratch at one year's worth.
+      gc()
+      terra::tmpFiles(remove = TRUE)
       list(year = year, ok = TRUE, error = NULL)
     },
     error = function(e) {
@@ -227,7 +211,9 @@ results <- future_map(pending_files, function(pop_file) {
   )
 }, .options = furrr_options(seed = TRUE), .progress = FALSE)
 
-# Log from main process
+plan(sequential)
+
+# Log from main process --------------------------------------------------------
 purrr::walk(results, function(r) {
   if (r$ok) {
     log_info("year {r$year} complete")

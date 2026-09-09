@@ -2,10 +2,10 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 cd "$REPO_ROOT" || exit
 
-LOGGING_CONFIG="logging_config.json"
+LOGGING_CONFIG="${REPO_ROOT}/logging_config.json"
 INFO_LEVEL_EMOJI=$(jq -r '.level_emojis.info' "$LOGGING_CONFIG")
 ERROR_LEVEL_EMOJI=$(jq -r '.level_emojis.error' "$LOGGING_CONFIG")
 TIME_FORMAT=$(jq -r '.time_format' "$LOGGING_CONFIG")
@@ -16,8 +16,8 @@ CHECK_SCRIPT="${SCRIPT_DIR}/d_check_missing_precip_dates.sh"
 DOWNLOAD_SCRIPT="${SCRIPT_DIR}/e_download_precip_data.py"
 EXTRACT_SCRIPT="${SCRIPT_DIR}/f_extract_precip_by_adm2.R"
 
-log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [6b] $*"; }
-error_log() { echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [6b] $*" >&2; }
+log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [4b] $*"; }
+error_log() { echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [4b] $*" >&2; }
 
 DRY_RUN=0
 NUM_WORKERS=1
