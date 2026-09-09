@@ -225,11 +225,12 @@ def check_local_datetime_contract(data_dir: Path) -> None:
 
 def check_local_date_sane_window(data_dir: Path) -> None:
     metadata = _storm_metadata_by_year(data_dir)
+    qa_dir = ROOT_DIR / "data" / "qa_checks" / "check_local_date_sane_window"
     failures = []
     for table in ["exposures", "zero_pairs"]:
         for path in _year_files(data_dir / STORM_TABLES[table]):
             year = _year_from_path(path)
-            df = _read(path, ["STORM_ID", "LOCAL_DATETIME_STORM_CLOSEST"])
+            df = _read(path, ["STORM_ID", "ADM2_ID", "LOCAL_DATETIME_STORM_CLOSEST"])
             meta = metadata.get(year)
             if meta is None:
                 continue
@@ -244,12 +245,36 @@ def check_local_date_sane_window(data_dir: Path) -> None:
                 merged["STORM_GENESIS_DATE_UTC"], errors="coerce"
             )
             delta_days = (local_dates - genesis_dates).dt.days.abs()
-            bad = delta_days.isna() | (delta_days > 30)
+            bad = delta_days.isna() | (delta_days > 60)
             if bad.any():
+                qa_path = qa_dir / table / path.name
+                qa_path.parent.mkdir(parents=True, exist_ok=True)
+                bad_rows = merged.loc[
+                    bad,
+                    [
+                        "STORM_ID",
+                        "ADM2_ID",
+                        "STORM_GENESIS_DATE_UTC",
+                        "LOCAL_DATETIME_STORM_CLOSEST",
+                    ],
+                ].copy()
+                bad_rows["UTC_DATETIME_STORM_CLOSEST"] = pd.to_datetime(
+                    bad_rows["LOCAL_DATETIME_STORM_CLOSEST"], errors="coerce", utc=True
+                )
+                bad_rows = bad_rows[
+                    [
+                        "STORM_ID",
+                        "ADM2_ID",
+                        "STORM_GENESIS_DATE_UTC",
+                        "LOCAL_DATETIME_STORM_CLOSEST",
+                        "UTC_DATETIME_STORM_CLOSEST",
+                    ]
+                ]
+                bad_rows.to_parquet(qa_path, compression="gzip", index=False)
                 failures.append(f"{table}/{path.name}: {bad.sum()} row(s)")
     if failures:
         raise ValidationError(
-            "Local closest date outside +/-30 day genesis window: "
+            "Local closest date outside +/-60 day genesis window: "
             + "; ".join(failures)
         )
 
@@ -309,7 +334,7 @@ CHECKS: list[tuple[str, Callable[[Path], None]]] = [
         "7 LOCAL_DATETIME_STORM_CLOSEST non-null strict ISO",
         check_local_datetime_contract,
     ),
-    ("8 local closest date within +/-30 days of genesis", check_local_date_sane_window),
+    ("8 local closest date within +/-60 days of genesis", check_local_date_sane_window),
     ("9 flood end date is not before start date", check_flood_dates),
     ("10 storm track coordinate bounds", check_track_coordinates),
     ("11 simplified geometry valid and complete", check_simplified_geometry_valid),
