@@ -13,7 +13,7 @@ import socket
 from email.message import EmailMessage
 from pathlib import Path
 
-from utils import ROOT_DIR, init_logging, read_json
+from helpers.utils import ROOT_DIR, init_logging, read_json
 
 SMTP_CONFIG_PATH = ROOT_DIR / "smtp_config.json"
 REQUIRED_FIELDS = [
@@ -72,12 +72,17 @@ def extract_error_excerpt(log_file: Path | None, error_step: str | None) -> str 
         marker = f"Running script: {error_step}"
         for i, line in enumerate(lines):
             if marker in line:
-                start = i  # each step runs once per pipeline run, so this is the only match
+                start = (
+                    i  # each step runs once per pipeline run, so this is the only match
+                )
     excerpt_lines = lines[start:]
 
     if len(excerpt_lines) > MAX_EXCERPT_LINES:
         omitted = len(excerpt_lines) - MAX_EXCERPT_LINES
-        excerpt_lines = [f"[... {omitted} earlier line(s) omitted ...]", *excerpt_lines[-MAX_EXCERPT_LINES:]]
+        excerpt_lines = [
+            f"[... {omitted} earlier line(s) omitted ...]",
+            *excerpt_lines[-MAX_EXCERPT_LINES:],
+        ]
 
     excerpt = "\n".join(excerpt_lines)
     if len(excerpt) > MAX_EXCERPT_CHARS:
@@ -87,7 +92,9 @@ def extract_error_excerpt(log_file: Path | None, error_step: str | None) -> str 
 
 
 # Message construction ----------------------------------------------------------
-def build_message(status: str, log_file: str | None, error_step: str | None, config: dict) -> EmailMessage:
+def build_message(
+    status: str, log_file: str | None, error_step: str | None, config: dict
+) -> EmailMessage:
     hostname = socket.gethostname()
     status_label = "SUCCEEDED" if status == "success" else "FAILED"
 
@@ -98,10 +105,14 @@ def build_message(status: str, log_file: str | None, error_step: str | None, con
         body_lines.append(f"Log file: {log_file}")
 
     if status == "failure":
-        excerpt = extract_error_excerpt(Path(log_file) if log_file else None, error_step)
+        excerpt = extract_error_excerpt(
+            Path(log_file) if log_file else None, error_step
+        )
         if excerpt:
             body_lines.append("")
-            body_lines.append("--- Error output (see full log on host for complete context) ---")
+            body_lines.append(
+                "--- Error output (see full log on host for complete context) ---"
+            )
             body_lines.append(excerpt)
 
     msg = EmailMessage()
@@ -114,7 +125,9 @@ def build_message(status: str, log_file: str | None, error_step: str | None, con
 
 # Sending -------------------------------------------------------------------
 def send_email(msg: EmailMessage, config: dict) -> None:
-    with smtplib.SMTP(config["smtp_host"], int(config["smtp_port"]), timeout=30) as server:
+    with smtplib.SMTP(
+        config["smtp_host"], int(config["smtp_port"]), timeout=30
+    ) as server:
         server.starttls()
         server.login(config["smtp_username"], config["smtp_password"])
         server.send_message(msg)
@@ -122,13 +135,15 @@ def send_email(msg: EmailMessage, config: dict) -> None:
 
 # Entrypoint ------------------------------------------------------------------
 def main():
-    parser = argparse.ArgumentParser(description="Send a pipeline status notification email")
+    parser = argparse.ArgumentParser(
+        description="Send a pipeline status notification email"
+    )
     parser.add_argument("--status", choices=["success", "failure"], required=True)
     parser.add_argument("--log-file", default=None)
     parser.add_argument("--error-step", default=None)
     args = parser.parse_args()
 
-    init_logging(script_id="NOTIFY")
+    init_logging("07")
 
     config = read_json(SMTP_CONFIG_PATH, required_fields=REQUIRED_FIELDS)
     msg = build_message(args.status, args.log_file, args.error_step, config)

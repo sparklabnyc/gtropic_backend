@@ -89,7 +89,7 @@ notify() {
     if [ "$status" = "failure" ] && [ -n "$CURRENT_STEP" ]; then
         args+=(--error-step "$CURRENT_STEP")
     fi
-    python src/10_notify.py "${args[@]}" || error_echo "WARNING: failed to send notification email"
+    python src/07_notify.py "${args[@]}" || error_echo "WARNING: failed to send notification email"
 }
 
 on_exit() {
