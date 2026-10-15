@@ -124,14 +124,18 @@ load_precip_raster <- function(current_date) {
 
   nc <- nc_open(nc_file)
   dat <- ncvar_get(nc, "tp")
+  lon <- nc$dim[["longitude"]]$vals
+  lat <- nc$dim[["latitude"]]$vals
   nc_close(nc)
 
   n_times <- dim(dat)[3]
   r_list <- lapply(seq_len(n_times), function(i) {
-    rast(t(dat[, , i]), extent = ext(-180, 180, -90, 90), crs = "EPSG:4326")
+    rast(t(dat[, , i]), extent = ext(min(lon), max(lon), min(lat), max(lat)),
+         crs = "EPSG:4326")
   })
 
   r_stack <- rast(r_list)
+  if (xmax(r_stack) > 180) r_stack <- rotate(r_stack)
   names(r_stack) <- sprintf(
     "era5_p_daily_%s_%d", format(current_date, "%Y-%m-%d"), seq_len(n_times)
   )
@@ -157,6 +161,8 @@ load_prev_day_last_layer <- function(current_date) {
   }
 
   nc <- nc_open(nc_file)
+  lon <- nc$dim[["longitude"]]$vals
+  lat <- nc$dim[["latitude"]]$vals
   n_times <- nc$var[["tp"]]$varsize[3]
   dat_last <- ncvar_get(
     nc, "tp",
@@ -164,7 +170,9 @@ load_prev_day_last_layer <- function(current_date) {
   )
   nc_close(nc)
 
-  r <- rast(t(dat_last), extent = ext(-180, 180, -90, 90), crs = "EPSG:4326")
+  r <- rast(t(dat_last), extent = ext(min(lon), max(lon), min(lat), max(lat)),
+            crs = "EPSG:4326")
+  if (xmax(r) > 180) r <- rotate(r)
   names(r) <- sprintf("era5_p_prevday_last_%s", format(prev_date, "%Y-%m-%d"))
   r
 }
