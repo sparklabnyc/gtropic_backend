@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import logging
 import re
+import shutil
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from helpers.utils import ROOT_DIR, init_logging
 
 
 DEFAULT_DATA_DIR = ROOT_DIR / "data" / "final"
+DEFAULT_PRECIP_VALIDATION_DIR = ROOT_DIR / "data" / "final_validation" / "04_precip"
 LOCAL_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 YEAR_FILE_RE = re.compile(r"^(\d{4})\.parquet$")
 STORM_TABLES = {
@@ -45,6 +48,33 @@ def _parse_args() -> argparse.Namespace:
         "--warn-only",
         action="store_true",
         help="Log failed QA checks but exit zero instead of halting the pipeline.",
+    )
+    parser.add_argument(
+        "--precip-radius-km",
+        type=float,
+        default=500.0,
+        help="Maximum storm-to-ADM2 distance for precipitation validation (default: 500).",
+    )
+    parser.add_argument(
+        "--precip-days-before",
+        type=int,
+        default=2,
+        help="Local days before closest storm time to include (default: 2).",
+    )
+    parser.add_argument(
+        "--precip-days-after",
+        type=int,
+        default=1,
+        help="Local days after closest storm time to include (default: 1).",
+    )
+    parser.add_argument(
+        "--warning-precip-mm-sum-max-threshold",
+        type=float,
+        default=0.0,
+        help=(
+            "Write storms with PRECIP_MM_SUM_MAX at or below this value to "
+            "summary_warnings.csv (default: 0)."
+        ),
     )
     return parser.parse_args()
 
@@ -323,6 +353,479 @@ def check_simplified_geometry_valid(data_dir: Path) -> None:
         )
 
 
+def _storm_pair_rows(data_dir: Path, year: int) -> pd.DataFrame:
+    """Read the union of exposure and zero-wind ADM2-storm pairs for one year."""
+    columns = [
+        "STORM_ID",
+        "ADM2_ID",
+        "STORM_DIST_KM",
+        "LOCAL_DATETIME_STORM_CLOSEST",
+    ]
+    frames = []
+    for table in ["exposures", "zero_pairs"]:
+        path = data_dir / STORM_TABLES[table] / f"{year}.parquet"
+        if not path.exists():
+            continue
+        df = _read(path, columns)
+        _require_columns(df, path, columns)
+        frames.append(df)
+
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    return pd.concat(frames, ignore_index=True)
+
+
+def _reset_precipitation_validation_output() -> None:
+    """Remove the prior precipitation-validation output before a new run."""
+    if DEFAULT_PRECIP_VALIDATION_DIR.exists():
+        logging.info(
+            "Removing previous precipitation validation output: %s",
+            DEFAULT_PRECIP_VALIDATION_DIR,
+        )
+        shutil.rmtree(DEFAULT_PRECIP_VALIDATION_DIR)
+
+
+def _write_precipitation_validation_readme(
+    output_dir: Path,
+    data_dir: Path,
+    warn_only: bool,
+    precip_radius_km: float,
+    precip_days_before: int,
+    precip_days_after: int,
+    warning_precip_mm_sum_max_threshold: float,
+    warning_files: list[tuple[str, float, int, bool]],
+) -> None:
+    """Document the generated precipitation validation outputs."""
+    warning_file_summary = "\n".join(
+        f"- `{filename}`: `{count}` offending storm(s) at a radius cutoff of "
+        f"`{radius_km}` km{' (official warning check)' if is_official else ''}."
+        for filename, radius_km, count, is_official in warning_files
+    )
+    warning_count_increases = [
+        (previous, current)
+        for previous, current in zip(warning_files, warning_files[1:])
+        if current[2] > previous[2]
+    ]
+    warning_count_increase_note = ""
+    if warning_count_increases:
+        increase_details = "\n".join(
+            f"- `{current[0]}` has `{current[2]}` warnings, compared with "
+            f"`{previous[2]}` in `{previous[0]}`."
+            for previous, current in warning_count_increases
+        )
+        warning_count_increase_note = f"""
+## Why warning counts increased at a wider radius
+
+The following wider-radius files contain more warnings than the preceding
+radius:
+
+{increase_details}
+
+This can occur because a storm with no linked ADM2 at the smaller radius has a
+missing `PRECIP_MM_SUM_MAX` and is not a warning. When the radius expands, that
+storm can gain one or more ADM2s; it then appears as a warning if its maximum
+`PRECIP_MM_SUM` is at or below the threshold. For storms already linked at both
+radii, widening the radius cannot create a new warning because the maximum can
+only stay the same or increase.
+"""
+    readme = f"""# Precipitation validation outputs
+
+## Last run
+
+- `--data-dir`: `{data_dir}`
+- `--warn-only`: `{warn_only}`
+- `--precip-radius-km`: `{precip_radius_km}`
+- `--precip-days-before`: `{precip_days_before}`
+- `--precip-days-after`: `{precip_days_after}`
+- `--warning-precip-mm-sum-max-threshold`: `{warning_precip_mm_sum_max_threshold}`
+
+## Warning-file results by radius
+
+{warning_file_summary}
+{warning_count_increase_note}
+
+The validation combines `02_wind/exposures` and `02_wind/zero_pairs`. For each
+storm-ADM2 pair at or within `precip_radius_km`, it sums `PRECIP_MM` over the
+inclusive local-date range from `precip_days_before` days before through
+`precip_days_after` days after `LOCAL_DATETIME_STORM_CLOSEST`.
+
+## `storms/{{STORM_ID}}.csv`
+
+There is one file per storm, with one row for each linked ADM2 within the
+configured radius.
+
+| Column | Description |
+| --- | --- |
+| `STORM_ID` | IBTrACS storm identifier. |
+| `STORM_NAME` | Human-readable storm name. |
+| `ADM2_ID` | Linked ADM2 identifier. |
+| `ADM2_NAME` | ADM2 name. |
+| `WHO_ENTITY` | WHO country or territory entity for the ADM2. |
+| `WHO_REGION` | WHO region for the ADM2. |
+| `STORM_DIST_KM` | Minimum storm-track distance to the ADM2 centroid, in kilometers. |
+| `LOCAL_DATETIME_STORM_CLOSEST` | Local datetime at which the storm was closest to the ADM2 centroid. |
+| `precip_radius_km` | Radius used to link the ADM2 to the storm. |
+| `precip_days_before` | Included local days before the closest-storm local date. |
+| `precip_days_after` | Included local days after the closest-storm local date. |
+| `PRECIP_MM_SUM` | Total daily local precipitation, in millimeters, over the inclusive configured window. |
+
+## `summary.csv`
+
+One row per storm. Storms without any ADM2 within the configured radius have
+`ADM2_ID_UNIQUE_COUNT` of `0` and missing precipitation summary statistics.
+
+| Column | Description |
+| --- | --- |
+| `STORM_ID` | IBTrACS storm identifier. |
+| `STORM_NAME` | Human-readable storm name. |
+| `precip_radius_km` | Radius used to link ADM2s to the storm. |
+| `ADM2_ID_UNIQUE_COUNT` | Number of unique linked ADM2 IDs within the radius. |
+| `precip_days_before` | Included local days before the closest-storm local date. |
+| `precip_days_after` | Included local days after the closest-storm local date. |
+| `PRECIP_MM_SUM_MEAN` | Mean `PRECIP_MM_SUM` across linked ADM2s, in millimeters. |
+| `PRECIP_MM_SUM_MIN` | Minimum `PRECIP_MM_SUM` across linked ADM2s, in millimeters. |
+| `PRECIP_MM_SUM_MAX` | Maximum `PRECIP_MM_SUM` across linked ADM2s, in millimeters. |
+
+## `summary_warnings_*km.csv`
+
+Five warning files are written at fifths of `precip_radius_km`. Their filenames
+use the radius rounded to the nearest whole kilometer, while the precise cutoff
+used is reported above. Each file has the same storm-level fields as
+`summary.csv`, plus `warning_precip_mm_sum_max_threshold`, and contains only
+storms whose `PRECIP_MM_SUM_MAX` is less than or equal to that threshold. Only
+the file ending in `_OFFICIAL_WARNING_CHECK.csv`, which uses the configured
+`precip_radius_km`, causes validation to fail unless `--warn-only` is used.
+
+| Column | Description |
+| --- | --- |
+| `warning_precip_mm_sum_max_threshold` | Threshold supplied for this run, in millimeters. |
+"""
+    (output_dir / "README.md").write_text(readme, encoding="utf-8")
+
+
+def _warning_radius_specs(precip_radius_km: float) -> list[tuple[float, str, bool]]:
+    """Return five equally spaced warning radii and their output filenames."""
+    specs = []
+    for interval in range(1, 6):
+        radius_km = precip_radius_km * interval / 5
+        rounded_radius_km = round(radius_km)
+        is_official = interval == 5
+        suffix = "_OFFICIAL_WARNING_CHECK" if is_official else ""
+        filename = f"summary_warnings_{rounded_radius_km}km{suffix}.csv"
+        specs.append((radius_km, filename, is_official))
+    if len({filename for _, filename, _ in specs}) != len(specs):
+        raise ValidationError(
+            "--precip-radius-km must yield five distinct whole-kilometer "
+            "warning-file radii."
+        )
+    return specs
+
+
+def _precipitation_summary(
+    storms: pd.DataFrame,
+    impacted: pd.DataFrame,
+    precip_radius_km: float,
+    precip_days_before: int,
+    precip_days_after: int,
+) -> pd.DataFrame:
+    """Summarize linked ADM2 precipitation totals for a single storm radius."""
+    summary_columns = [
+        "STORM_ID",
+        "STORM_NAME",
+        "precip_radius_km",
+        "ADM2_ID_UNIQUE_COUNT",
+        "precip_days_before",
+        "precip_days_after",
+        "PRECIP_MM_SUM_MEAN",
+        "PRECIP_MM_SUM_MIN",
+        "PRECIP_MM_SUM_MAX",
+    ]
+    radius_impacted = impacted.loc[impacted["STORM_DIST_KM"] <= precip_radius_km]
+    statistics = radius_impacted.groupby("STORM_ID", as_index=False).agg(
+        ADM2_ID_UNIQUE_COUNT=("ADM2_ID", "nunique"),
+        PRECIP_MM_SUM_MEAN=("PRECIP_MM_SUM", "mean"),
+        PRECIP_MM_SUM_MIN=("PRECIP_MM_SUM", "min"),
+        PRECIP_MM_SUM_MAX=("PRECIP_MM_SUM", "max"),
+    )
+    summary = storms.merge(statistics, on="STORM_ID", how="left", validate="one_to_one")
+    summary["ADM2_ID_UNIQUE_COUNT"] = (
+        summary["ADM2_ID_UNIQUE_COUNT"].fillna(0).astype(int)
+    )
+    summary["precip_radius_km"] = precip_radius_km
+    summary["precip_days_before"] = precip_days_before
+    summary["precip_days_after"] = precip_days_after
+    return summary[summary_columns]
+
+
+def _precipitation_sums(
+    data_dir: Path,
+    impacted: pd.DataFrame,
+) -> pd.DataFrame:
+    """Sum daily local precipitation across each impacted ADM2's date window."""
+    keys = ["STORM_ID", "ADM2_ID"]
+    if impacted.empty:
+        return pd.DataFrame(columns=[*keys, "PRECIP_MM_SUM"])
+
+    precipitation_frames = []
+    available_years = {
+        _year_from_path(path) for path in _year_files(data_dir / "04_precip")
+    }
+    if not available_years:
+        raise ValidationError(
+            f"Missing precipitation files under {data_dir / '04_precip'}"
+        )
+    first_year = impacted["PRECIP_WINDOW_START"].dt.year.min()
+    last_year = impacted["PRECIP_WINDOW_END"].dt.year.max()
+    for year in range(first_year, last_year + 1):
+        active = impacted.loc[
+            (impacted["PRECIP_WINDOW_START"].dt.year <= year)
+            & (impacted["PRECIP_WINDOW_END"].dt.year >= year)
+        ]
+        if active.empty:
+            continue
+
+        path = data_dir / "04_precip" / f"{year}.parquet"
+        if not path.exists():
+            if min(available_years) <= year <= max(available_years):
+                raise ValidationError(f"Missing required file: {path}")
+            logging.warning(
+                "No precipitation file for %d, outside available range %d-%d; "
+                "using available dates in the precipitation window.",
+                year,
+                min(available_years),
+                max(available_years),
+            )
+            continue
+        precip = pd.read_parquet(
+            path,
+            columns=["ADM2_ID", "LOCAL_DATE", "PRECIP_MM"],
+            filters=[
+                ("ADM2_ID", "in", active["ADM2_ID"].astype(str).unique().tolist())
+            ],
+        )
+        _require_columns(precip, path, ["ADM2_ID", "LOCAL_DATE", "PRECIP_MM"])
+        precip["ADM2_ID"] = precip["ADM2_ID"].astype(str)
+        precip["LOCAL_DATE"] = pd.to_datetime(precip["LOCAL_DATE"], errors="coerce")
+        precipitation_frames.append(precip)
+
+    if not precipitation_frames:
+        return pd.DataFrame(columns=[*keys, "PRECIP_MM_SUM"])
+
+    precipitation = pd.concat(precipitation_frames, ignore_index=True)
+    joined = precipitation.merge(
+        impacted[[*keys, "PRECIP_WINDOW_START", "PRECIP_WINDOW_END"]],
+        on="ADM2_ID",
+        how="inner",
+    )
+    in_window = joined.loc[
+        joined["LOCAL_DATE"].between(
+            joined["PRECIP_WINDOW_START"], joined["PRECIP_WINDOW_END"]
+        )
+    ]
+    return (
+        in_window.groupby(keys, as_index=False)["PRECIP_MM"]
+        .sum()
+        .rename(columns={"PRECIP_MM": "PRECIP_MM_SUM"})
+    )
+
+
+def check_precipitation_totals(
+    data_dir: Path,
+    warn_only: bool,
+    precip_radius_km: float,
+    precip_days_before: int,
+    precip_days_after: int,
+    warning_precip_mm_sum_max_threshold: float,
+) -> None:
+    """Generate storm-level precipitation validation outputs from final data."""
+    warning_specs = _warning_radius_specs(precip_radius_km)
+    output_parent = DEFAULT_PRECIP_VALIDATION_DIR.parent
+    output_parent.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(tempfile.mkdtemp(prefix=".04_precip-", dir=output_parent))
+    storms_dir = output_dir / "storms"
+    storms_dir.mkdir()
+
+    output_columns = [
+        "STORM_ID",
+        "STORM_NAME",
+        "ADM2_ID",
+        "ADM2_NAME",
+        "WHO_ENTITY",
+        "WHO_REGION",
+        "STORM_DIST_KM",
+        "LOCAL_DATETIME_STORM_CLOSEST",
+        "precip_radius_km",
+        "precip_days_before",
+        "precip_days_after",
+        "PRECIP_MM_SUM",
+    ]
+    summary_columns = [
+        "STORM_ID",
+        "STORM_NAME",
+        "precip_radius_km",
+        "ADM2_ID_UNIQUE_COUNT",
+        "precip_days_before",
+        "precip_days_after",
+        "PRECIP_MM_SUM_MEAN",
+        "PRECIP_MM_SUM_MIN",
+        "PRECIP_MM_SUM_MAX",
+    ]
+
+    try:
+        adm2_path = data_dir / "metadata" / "adm2.parquet"
+        adm2 = _read(adm2_path, ["ADM2_ID", "ADM2_NAME", "WHO_ENTITY", "WHO_REGION"])
+        _require_columns(
+            adm2, adm2_path, ["ADM2_ID", "ADM2_NAME", "WHO_ENTITY", "WHO_REGION"]
+        )
+        adm2["ADM2_ID"] = adm2["ADM2_ID"].astype(str)
+
+        summary_frames = []
+        warning_summary_frames = [[] for _ in warning_specs]
+        for metadata_path in _year_files(data_dir / STORM_TABLES["storm_metadata"]):
+            year = _year_from_path(metadata_path)
+            storms = _read(metadata_path, ["STORM_ID", "STORM_NAME"])
+            _require_columns(storms, metadata_path, ["STORM_ID", "STORM_NAME"])
+            storms["STORM_ID"] = storms["STORM_ID"].astype(str)
+            if storms["STORM_ID"].duplicated().any():
+                raise ValidationError(f"Duplicate STORM_ID values in {metadata_path}")
+
+            pairs = _storm_pair_rows(data_dir, year)
+            pairs["STORM_ID"] = pairs["STORM_ID"].astype(str)
+            pairs["ADM2_ID"] = pairs["ADM2_ID"].astype(str)
+            pairs["STORM_DIST_KM"] = pd.to_numeric(
+                pairs["STORM_DIST_KM"], errors="coerce"
+            )
+            impacted = pairs.loc[pairs["STORM_DIST_KM"] <= precip_radius_km].copy()
+            impacted = impacted.merge(
+                storms, on="STORM_ID", how="inner", validate="many_to_one"
+            )
+
+            if not impacted.empty:
+                if impacted.duplicated(["STORM_ID", "ADM2_ID"]).any():
+                    raise ValidationError(
+                        f"Duplicate ADM2_ID/STORM_ID pairs within precipitation radius in {year}"
+                    )
+                impacted["LOCAL_DATE_STORM_CLOSEST"] = pd.to_datetime(
+                    impacted["LOCAL_DATETIME_STORM_CLOSEST"].astype(str).str[:10],
+                    errors="coerce",
+                )
+                if impacted["LOCAL_DATE_STORM_CLOSEST"].isna().any():
+                    raise ValidationError(
+                        f"Invalid LOCAL_DATETIME_STORM_CLOSEST values in {year} precipitation inputs"
+                    )
+                impacted["PRECIP_WINDOW_START"] = impacted[
+                    "LOCAL_DATE_STORM_CLOSEST"
+                ] - pd.Timedelta(days=precip_days_before)
+                impacted["PRECIP_WINDOW_END"] = impacted[
+                    "LOCAL_DATE_STORM_CLOSEST"
+                ] + pd.Timedelta(days=precip_days_after)
+                precip_sums = _precipitation_sums(data_dir, impacted)
+                impacted = impacted.merge(
+                    precip_sums,
+                    on=["STORM_ID", "ADM2_ID"],
+                    how="left",
+                    validate="one_to_one",
+                )
+                impacted["PRECIP_MM_SUM"] = impacted["PRECIP_MM_SUM"].fillna(0.0)
+                impacted = impacted.merge(
+                    adm2, on="ADM2_ID", how="left", validate="many_to_one"
+                )
+            else:
+                impacted = pd.DataFrame(columns=output_columns)
+
+            if not impacted.empty:
+                impacted["precip_radius_km"] = precip_radius_km
+                impacted["precip_days_before"] = precip_days_before
+                impacted["precip_days_after"] = precip_days_after
+                impacted = impacted[output_columns]
+
+            for storm_id in storms["STORM_ID"]:
+                storm_output = impacted.loc[
+                    impacted["STORM_ID"] == storm_id, output_columns
+                ]
+                storm_output.to_csv(storms_dir / f"{storm_id}.csv", index=False)
+
+            summary_frames.append(
+                _precipitation_summary(
+                    storms,
+                    impacted,
+                    precip_radius_km,
+                    precip_days_before,
+                    precip_days_after,
+                )
+            )
+            for index, (radius_km, _, _) in enumerate(warning_specs):
+                warning_summary_frames[index].append(
+                    _precipitation_summary(
+                        storms,
+                        impacted,
+                        radius_km,
+                        precip_days_before,
+                        precip_days_after,
+                    )
+                )
+
+        summary = (
+            pd.concat(summary_frames, ignore_index=True)
+            if summary_frames
+            else pd.DataFrame(columns=summary_columns)
+        )
+        summary = summary[summary_columns]
+        summary.to_csv(output_dir / "summary.csv", index=False)
+
+        warning_files = []
+        official_summary_warnings = pd.DataFrame()
+        official_warning_filename = ""
+        for index, (radius_km, filename, is_official) in enumerate(warning_specs):
+            radius_summary = (
+                pd.concat(warning_summary_frames[index], ignore_index=True)
+                if warning_summary_frames[index]
+                else pd.DataFrame(columns=summary_columns)
+            )
+            radius_summary = radius_summary[summary_columns]
+            summary_warnings = radius_summary.loc[
+                radius_summary["PRECIP_MM_SUM_MAX"]
+                <= warning_precip_mm_sum_max_threshold
+            ].copy()
+            summary_warnings["warning_precip_mm_sum_max_threshold"] = (
+                warning_precip_mm_sum_max_threshold
+            )
+            summary_warnings.to_csv(output_dir / filename, index=False)
+            warning_files.append(
+                (filename, radius_km, len(summary_warnings), is_official)
+            )
+            if is_official:
+                official_summary_warnings = summary_warnings
+                official_warning_filename = filename
+
+        _write_precipitation_validation_readme(
+            output_dir,
+            data_dir,
+            warn_only,
+            precip_radius_km,
+            precip_days_before,
+            precip_days_after,
+            warning_precip_mm_sum_max_threshold,
+            warning_files,
+        )
+        output_dir.replace(DEFAULT_PRECIP_VALIDATION_DIR)
+    except Exception:
+        shutil.rmtree(output_dir, ignore_errors=True)
+        raise
+
+    logging.info(
+        "Wrote precipitation validation for %d storms to %s",
+        len(summary),
+        DEFAULT_PRECIP_VALIDATION_DIR,
+    )
+    if not official_summary_warnings.empty:
+        raise ValidationError(
+            f"{len(official_summary_warnings)} storm(s) have PRECIP_MM_SUM_MAX at or below "
+            f"{warning_precip_mm_sum_max_threshold}; see "
+            f"{DEFAULT_PRECIP_VALIDATION_DIR / official_warning_filename}"
+        )
+
+
 CHECKS: list[tuple[str, Callable[[Path], None]]] = [
     ("1 storm IDs unique to one yearly file", check_storm_ids_unique_by_year),
     ("2 storm genesis year matches file year", check_genesis_year_matches_file),
@@ -344,6 +847,15 @@ CHECKS: list[tuple[str, Callable[[Path], None]]] = [
 def main() -> int:
     init_logging("05")
     args = _parse_args()
+    _reset_precipitation_validation_output()
+    if args.precip_radius_km < 0:
+        logging.error("--precip-radius-km must be non-negative.")
+        return 1
+    if args.precip_days_before < 0 or args.precip_days_after < 0:
+        logging.error(
+            "--precip-days-before and --precip-days-after must be non-negative."
+        )
+        return 1
     data_dir = args.data_dir.resolve()
     if not data_dir.exists():
         logging.error("Data directory does not exist: %s", data_dir)
@@ -351,13 +863,30 @@ def main() -> int:
 
     failures = []
     logging.info("Starting full-dataset QA validation under %s", data_dir)
-    for index, (label, check) in enumerate(CHECKS, start=1):
-        logging.info("Running QA check %d/%d: %s", index, len(CHECKS), label)
+    checks = [
+        *CHECKS,
+        (
+            "12 precipitation totals around nearby storms",
+            lambda directory: check_precipitation_totals(
+                directory,
+                args.warn_only,
+                args.precip_radius_km,
+                args.precip_days_before,
+                args.precip_days_after,
+                args.warning_precip_mm_sum_max_threshold,
+            ),
+        ),
+    ]
+    for index, (label, check) in enumerate(checks, start=1):
+        logging.info("Running QA check %d/%d: %s", index, len(checks), label)
         try:
             check(data_dir)
         except Exception as exc:
             failures.append((label, exc))
-            logging.error("QA check FAILED: %s - %s", label, exc)
+            if args.warn_only:
+                logging.warning("QA check FAILED: %s - %s", label, exc)
+            else:
+                logging.error("QA check FAILED: %s - %s", label, exc)
         else:
             logging.info("QA check PASSED: %s", label)
 
