@@ -130,8 +130,10 @@ load_precip_raster <- function(current_date) {
 
   n_times <- dim(dat)[3]
   r_list <- lapply(seq_len(n_times), function(i) {
-    rast(t(dat[, , i]), extent = ext(min(lon), max(lon), min(lat), max(lat)),
-         crs = "EPSG:4326")
+    rast(t(dat[, , i]),
+      extent = ext(min(lon), max(lon), min(lat), max(lat)),
+      crs = "EPSG:4326"
+    )
   })
 
   r_stack <- rast(r_list)
@@ -170,8 +172,10 @@ load_prev_day_last_layer <- function(current_date) {
   )
   nc_close(nc)
 
-  r <- rast(t(dat_last), extent = ext(min(lon), max(lon), min(lat), max(lat)),
-            crs = "EPSG:4326")
+  r <- rast(t(dat_last),
+    extent = ext(min(lon), max(lon), min(lat), max(lat)),
+    crs = "EPSG:4326"
+  )
   if (xmax(r) > 180) r <- rotate(r)
   names(r) <- sprintf("era5_p_prevday_last_%s", format(prev_date, "%Y-%m-%d"))
   r
