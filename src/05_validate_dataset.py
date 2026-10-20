@@ -20,6 +20,7 @@ from helpers.utils import ROOT_DIR, init_logging
 
 DEFAULT_DATA_DIR = ROOT_DIR / "data" / "final"
 DEFAULT_PRECIP_VALIDATION_DIR = ROOT_DIR / "data" / "final_validation" / "04_precip"
+PRECIP_VALIDATION_MIN_STORM_AGE_DAYS = 45
 LOCAL_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 YEAR_FILE_RE = re.compile(r"^(\d{4})\.parquet$")
 STORM_TABLES = {
@@ -449,10 +450,19 @@ storm-ADM2 pair at or within `precip_radius_km`, it sums `PRECIP_MM` over the
 inclusive local-date range from `precip_days_before` days before through
 `precip_days_after` days after `LOCAL_DATETIME_STORM_CLOSEST`.
 
+Only storms whose `STORM_GENESIS_DATE_UTC` is at least
+`{PRECIP_VALIDATION_MIN_STORM_AGE_DAYS}` days old when validation runs are
+included. An ADM2-storm pair is excluded only when it has no recorded daily
+`PRECIP_MM` values in the configured window. A pair with both missing and
+recorded daily values uses the total of its recorded values. Storms for which
+every nearby ADM2 has no recorded precipitation are excluded from this
+validation rather than treated as zero precipitation.
+
 ## `storms/{{STORM_ID}}.csv`
 
-There is one file per storm, with one row for each linked ADM2 within the
-configured radius.
+There is one file per checked storm, with one row for each linked ADM2 within
+the configured radius that has at least one recorded precipitation value in the
+configured window.
 
 | Column | Description |
 | --- | --- |
@@ -471,8 +481,8 @@ configured radius.
 
 ## `summary.csv`
 
-One row per storm. Storms without any ADM2 within the configured radius have
-`ADM2_ID_UNIQUE_COUNT` of `0` and missing precipitation summary statistics.
+One row per checked storm. Storms without any ADM2 within the configured radius
+have `ADM2_ID_UNIQUE_COUNT` of `0` and missing precipitation summary statistics.
 
 | Column | Description |
 | --- | --- |
@@ -624,7 +634,7 @@ def _precipitation_sums(
     ]
     return (
         in_window.groupby(keys, as_index=False)["PRECIP_MM"]
-        .sum()
+        .sum(min_count=1)
         .rename(columns={"PRECIP_MM": "PRECIP_MM_SUM"})
     )
 
@@ -681,13 +691,27 @@ def check_precipitation_totals(
 
         summary_frames = []
         warning_summary_frames = [[] for _ in warning_specs]
+        validation_cutoff = pd.Timestamp.now(tz="UTC").normalize() - pd.Timedelta(
+            days=PRECIP_VALIDATION_MIN_STORM_AGE_DAYS
+        )
         for metadata_path in _year_files(data_dir / STORM_TABLES["storm_metadata"]):
             year = _year_from_path(metadata_path)
-            storms = _read(metadata_path, ["STORM_ID", "STORM_NAME"])
-            _require_columns(storms, metadata_path, ["STORM_ID", "STORM_NAME"])
+            storms = _read(
+                metadata_path,
+                ["STORM_ID", "STORM_NAME", "STORM_GENESIS_DATE_UTC"],
+            )
+            _require_columns(
+                storms,
+                metadata_path,
+                ["STORM_ID", "STORM_NAME", "STORM_GENESIS_DATE_UTC"],
+            )
             storms["STORM_ID"] = storms["STORM_ID"].astype(str)
             if storms["STORM_ID"].duplicated().any():
                 raise ValidationError(f"Duplicate STORM_ID values in {metadata_path}")
+            genesis_dates = pd.to_datetime(
+                storms["STORM_GENESIS_DATE_UTC"], errors="coerce", utc=True
+            )
+            storms = storms.loc[genesis_dates <= validation_cutoff].copy()
 
             pairs = _storm_pair_rows(data_dir, year)
             pairs["STORM_ID"] = pairs["STORM_ID"].astype(str)
@@ -726,7 +750,16 @@ def check_precipitation_totals(
                     how="left",
                     validate="one_to_one",
                 )
-                impacted["PRECIP_MM_SUM"] = impacted["PRECIP_MM_SUM"].fillna(0.0)
+                storms_with_precip = set(
+                    impacted.loc[impacted["PRECIP_MM_SUM"].notna(), "STORM_ID"]
+                )
+                storms_with_only_missing_precip = (
+                    set(impacted["STORM_ID"]) - storms_with_precip
+                )
+                storms = storms.loc[
+                    ~storms["STORM_ID"].isin(storms_with_only_missing_precip)
+                ].copy()
+                impacted = impacted.loc[impacted["PRECIP_MM_SUM"].notna()].copy()
                 impacted = impacted.merge(
                     adm2, on="ADM2_ID", how="left", validate="many_to_one"
                 )
