@@ -116,6 +116,21 @@ precip_csv_path <- function(current_date) {
   )
 }
 
+#' Raster extent from NetCDF cell-centre coordinates.
+#'
+#' The lon/lat values in the ERA5 files are cell centres, but terra's extent
+#' is the outer cell edges: pad each side by half the grid step. Using the
+#' centres as edges squeezes the grid and misplaces cells by up to half a cell.
+#'
+#' @param lon,lat Numeric. Cell-centre coordinates from the NetCDF dimensions.
+#'
+#' @return A SpatExtent.
+grid_extent <- function(lon, lat) {
+  dx <- abs(lon[2] - lon[1]) / 2
+  dy <- abs(lat[2] - lat[1]) / 2
+  ext(min(lon) - dx, max(lon) + dx, min(lat) - dy, max(lat) + dy)
+}
+
 load_precip_raster <- function(current_date) {
   nc_file <- nc_path(current_date)
   if (!file.exists(nc_file)) {
@@ -131,7 +146,7 @@ load_precip_raster <- function(current_date) {
   n_times <- dim(dat)[3]
   r_list <- lapply(seq_len(n_times), function(i) {
     rast(t(dat[, , i]),
-      extent = ext(min(lon), max(lon), min(lat), max(lat)),
+      extent = grid_extent(lon, lat),
       crs = "EPSG:4326"
     )
   })
@@ -173,7 +188,7 @@ load_prev_day_last_layer <- function(current_date) {
   nc_close(nc)
 
   r <- rast(t(dat_last),
-    extent = ext(min(lon), max(lon), min(lat), max(lat)),
+    extent = grid_extent(lon, lat),
     crs = "EPSG:4326"
   )
   if (xmax(r) > 180) r <- rotate(r)
