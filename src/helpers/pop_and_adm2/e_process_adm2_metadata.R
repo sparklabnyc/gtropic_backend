@@ -94,7 +94,8 @@ write_adm2_lookup <- function(adm2_geojson) {
       ADM2_GROUP = Code,
       WHO_ENTITY = Entity,
       WHO_REGION = who_region
-    )
+    ) |>
+    arrange(WHO_ENTITY, ADM2_NAME)
 
   arrow::write_parquet(
     adm2_metadata,
