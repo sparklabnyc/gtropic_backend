@@ -44,7 +44,7 @@
       "provider": "NOAA National Centers for Environmental Information",
       "version_or_release": "v04r01, CSV access file ibtracs.since1980.list.v04r01.csv",
       "url": "https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.since1980.list.v04r01.csv",
-      "pipeline_reference": "src/helpers/download/ibtracs.sh; src/helpers/wind/a_gen_best_track_data.R; src/helpers/wind/b_gen_wind_radii_data.R; src/helpers/wind/c_finalize_wind_data.py"
+      "pipeline_reference": "src/helpers/download/ibtracs.sh; src/helpers/wind/a_gen_best_track_data.R; src/helpers/wind/b_gen_wind_radii_data.R; src/helpers/wind/c_finalize_wind_data.py; src/helpers/wind/d_audit_excluded_storms.R"
     },
     "stormwindmodel": {
       "name": "stormwindmodel parametric wind model",
@@ -450,6 +450,52 @@
             "ibtracs.USA_LON",
             "population.POP_CENTROID_LAT",
             "population.POP_CENTROID_LON"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wind_excluded_storms",
+      "path_pattern": "02_wind/excluded_storms/YYYY.parquet",
+      "file_type": "yearly parquet",
+      "grain": "one row per IBTrACS storm excluded from all final wind products",
+      "years_available": {
+        "min": 1980,
+        "max": 2026,
+        "count": 47
+      },
+      "description": "IBTrACS storms excluded from final wind products because fewer than two observations contain every field required by the parametric best-track wind workflow.",
+      "primary_key": [
+        "STORM_ID"
+      ],
+      "columns": [
+        {
+          "name": "STORM_ID",
+          "type": "string",
+          "unit": null,
+          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "raw_provenance": [
+            "ibtracs.SID"
+          ]
+        },
+        {
+          "name": "STORM_NAME",
+          "type": "string",
+          "unit": null,
+          "description": "Human-readable storm name generated from IBTrACS NAME and SEASON.",
+          "raw_provenance": [
+            "ibtracs.NAME",
+            "ibtracs.SEASON"
+          ]
+        },
+        {
+          "name": "STORM_GENESIS_DATE_UTC",
+          "type": "date",
+          "unit": "UTC calendar date",
+          "description": "UTC calendar date of the storm's first IBTrACS observation. Files are partitioned by this date's calendar year.",
+          "raw_provenance": [
+            "ibtracs.ISO_TIME",
+            "ibtracs.SID"
           ]
         }
       ]

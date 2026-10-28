@@ -29,6 +29,12 @@ STORM_TABLES = {
     "storm_metadata": Path("02_wind/storm_metadata"),
     "storm_tracks": Path("02_wind/storm_tracks"),
 }
+EXCLUDED_STORMS_DIR = Path("02_wind/excluded_storms")
+EXCLUDED_STORM_COLUMNS = [
+    "STORM_ID",
+    "STORM_NAME",
+    "STORM_GENESIS_DATE_UTC",
+]
 
 
 class ValidationError(Exception):
@@ -179,6 +185,32 @@ def check_storm_ids_have_metadata(data_dir: Path) -> None:
     if failures:
         raise ValidationError(
             "Storm IDs missing from same-year metadata: " + "; ".join(failures)
+        )
+
+
+def check_excluded_storms_absent_from_metadata(data_dir: Path) -> None:
+    excluded_dir = data_dir / EXCLUDED_STORMS_DIR
+    if not excluded_dir.exists():
+        raise ValidationError(f"Missing required directory: {excluded_dir}")
+
+    metadata_ids = set()
+    for metadata in _storm_metadata_by_year(data_dir).values():
+        metadata_ids.update(metadata["STORM_ID"].dropna().astype(str))
+
+    failures = []
+    for path in _year_files(excluded_dir):
+        columns = _available_columns(path)
+        if columns != set(EXCLUDED_STORM_COLUMNS):
+            failures.append(f"{path.name}: unexpected schema")
+            continue
+        excluded = _read(path, EXCLUDED_STORM_COLUMNS)
+        excluded_ids = set(excluded["STORM_ID"].dropna().astype(str))
+        overlap = excluded_ids & metadata_ids
+        if overlap:
+            failures.append(f"{path.name}: {len(overlap)} also in storm metadata")
+    if failures:
+        raise ValidationError(
+            "Excluded storm metadata overlap or schema failure: " + "; ".join(failures)
         )
 
 
@@ -863,17 +895,21 @@ CHECKS: list[tuple[str, Callable[[Path], None]]] = [
     ("1 storm IDs unique to one yearly file", check_storm_ids_unique_by_year),
     ("2 storm genesis year matches file year", check_genesis_year_matches_file),
     ("3 storm-keyed IDs exist in same-year metadata", check_storm_ids_have_metadata),
-    ("4 exposures and zero-pairs are disjoint", check_exposures_zero_pairs_disjoint),
-    ("5 ADM2_ID values exist in metadata/adm2.parquet", check_adm2_ids_exist),
-    ("6 geometry ADM2_ID sets match adm2 metadata", check_geometry_adm2_sets),
     (
-        "7 LOCAL_DATETIME_STORM_CLOSEST non-null strict ISO",
+        "4 excluded storm IDs are absent from storm metadata",
+        check_excluded_storms_absent_from_metadata,
+    ),
+    ("5 exposures and zero-pairs are disjoint", check_exposures_zero_pairs_disjoint),
+    ("6 ADM2_ID values exist in metadata/adm2.parquet", check_adm2_ids_exist),
+    ("7 geometry ADM2_ID sets match adm2 metadata", check_geometry_adm2_sets),
+    (
+        "8 LOCAL_DATETIME_STORM_CLOSEST non-null strict ISO",
         check_local_datetime_contract,
     ),
-    ("8 local closest date within +/-60 days of genesis", check_local_date_sane_window),
-    ("9 flood end date is not before start date", check_flood_dates),
-    ("10 storm track coordinate bounds", check_track_coordinates),
-    ("11 simplified geometry valid and complete", check_simplified_geometry_valid),
+    ("9 local closest date within +/-60 days of genesis", check_local_date_sane_window),
+    ("10 flood end date is not before start date", check_flood_dates),
+    ("11 storm track coordinate bounds", check_track_coordinates),
+    ("12 simplified geometry valid and complete", check_simplified_geometry_valid),
 ]
 
 
@@ -899,7 +935,7 @@ def main() -> int:
     checks = [
         *CHECKS,
         (
-            "12 precipitation totals around nearby storms",
+            "13 precipitation totals around nearby storms",
             lambda directory: check_precipitation_totals(
                 directory,
                 args.warn_only,

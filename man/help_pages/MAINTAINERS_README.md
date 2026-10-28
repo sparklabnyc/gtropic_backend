@@ -45,6 +45,7 @@ After identifying affected years, `ibtracs.sh` replaces the local raw CSV and de
 - `data/final/02_wind/exposures/YYYY.parquet`
 - `data/final/02_wind/storm_metadata/YYYY.parquet`
 - `data/final/02_wind/zero_pairs/YYYY.parquet`
+- `data/final/02_wind/excluded_storms/YYYY.parquet`
 
 Deleting those outputs is the invalidation mechanism. The later wind-generation step sees the missing year files and regenerates them. Years not affected by the IBTrACS change remain in place and are skipped.
 
@@ -96,9 +97,10 @@ The final public population and ADM2 metadata files are written to:
 
 The wind phase uses IBTrACS in two complementary ways:
 
-- `a_gen_best_track_data.R` generates parametric best-track wind exposure inputs by storm start year.
+- `a_gen_best_track_data.R` generates parametric best-track wind exposure inputs for every eligible storm, partitioned by storm genesis year.
 - `b_gen_wind_radii_data.R` generates wind-radii-based exposure inputs by year, where radii are available.
 - `c_finalize_wind_data.py` merges both pathways and writes final yearly wind products.
+- `d_audit_excluded_storms.R` writes yearly lists of storms excluded because they lack two valid best-track observations.
 
 The final public wind files are written to:
 
@@ -106,6 +108,7 @@ The final public wind files are written to:
 - `data/final/02_wind/storm_metadata/YYYY.parquet`
 - `data/final/02_wind/zero_pairs/YYYY.parquet`
 - `data/final/02_wind/storm_tracks/YYYY.parquet`
+- `data/final/02_wind/excluded_storms/YYYY.parquet`
 
 If IBTrACS changes, affected intermediate and final wind files are deleted during the download phase. The next generation phase rebuilds those years. Unaffected years remain present and are skipped.
 

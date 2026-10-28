@@ -2,7 +2,6 @@
 suppressPackageStartupMessages({
   library(here)
   library(argparse)
-  library(collapse)
   library(dplyr)
   library(furrr)
   library(future)
@@ -18,16 +17,6 @@ init_logging("2a")
 parser <- ArgumentParser(
   description = paste(
     "Generate best storm track data."
-  )
-)
-parser$add_argument(
-  "--max_storm_dist_km",
-  type = "integer",
-  default = 250L,
-  metavar = "N",
-  help = paste(
-    "The maximum distance (in km) a storm may be from its closest ADM2",
-    "to be included in the resulting wind exposure dataset."
   )
 )
 parser$add_argument(
@@ -56,7 +45,6 @@ if (args$num_workers > max_workers) {
   args$num_workers <- max_workers
 }
 
-max_storm_dist_km <- args$max_storm_dist_km
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
@@ -244,20 +232,8 @@ gen_track_data <- function(centroid_file) {
     purrr::list_rbind()
   plan(sequential)
 
-  log_info("  * Calculating storms_to_be_included...")
-  storms_to_be_included <- closest_dist |>
-    fgroup_by(adm2_id, unique_identifier) |>
-    fsummarise(min_storm_dist = fmin(storm_dist)) |>
-    fsubset(
-      min_storm_dist <= max_storm_dist_km,
-      select = c("unique_identifier", "adm2_id")
-    )
-  colnames(storms_to_be_included) <- c("unique_identifier", "adm2_id")
-
-  log_info("  * Joining storms_to_be_included and closest_dist...")
-  closest_dist_df <- storms_to_be_included |>
-    left_join(closest_dist, by = c("unique_identifier", "adm2_id"))
-
+  log_info("  * Retaining all valid storms and evaluated ADM2 pairs...")
+  closest_dist_df <- closest_dist
   included_storms <- unique(closest_dist_df$unique_identifier)
 
   log_info("  * Writing raw evaluated storm tracks for {year}...")
