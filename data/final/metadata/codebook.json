@@ -81,7 +81,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and is the join key across G-TROPIC tables.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -145,7 +145,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "Unique ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -213,7 +213,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -222,7 +222,7 @@
           "name": "STORM_ID",
           "type": "string",
           "unit": null,
-          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "description": "IBTrACS storm identifier SID and the join key across wind tables.",
           "raw_provenance": [
             "ibtracs.SID"
           ]
@@ -343,7 +343,7 @@
       "id": "wind_storm_metadata",
       "path_pattern": "02_wind/storm_metadata/YYYY.parquet",
       "file_type": "yearly parquet",
-      "grain": "one row per storm observed in the yearly wind input data",
+      "grain": "one row per storm evaluated by the wind workflow",
       "years_available": {
         "min": 1980,
         "max": 2026,
@@ -358,7 +358,7 @@
           "name": "STORM_ID",
           "type": "string",
           "unit": null,
-          "description": "IBTrACS storm identifier SID. Join to wind_exposures.STORM_ID and wind_zero_pairs.STORM_ID.",
+          "description": "IBTrACS storm identifier SID and the join key across wind tables.",
           "raw_provenance": [
             "ibtracs.SID"
           ]
@@ -386,7 +386,7 @@
           "name": "STORM_GENESIS_DATE_UTC",
           "type": "date",
           "unit": "UTC calendar date",
-          "description": "UTC calendar date of the storm's first IBTrACS best-track observation, defined as as.Date(min(ISO_TIME)) grouped by SID.",
+          "description": "UTC calendar date of the storm's first IBTrACS observation, defined as as.Date(min(ISO_TIME)) grouped by SID. Yearly wind files are partitioned by this date's calendar year.",
           "raw_provenance": [
             "ibtracs.ISO_TIME",
             "ibtracs.SID"
@@ -414,7 +414,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -423,7 +423,7 @@
           "name": "STORM_ID",
           "type": "string",
           "unit": null,
-          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "description": "IBTrACS storm identifier SID and the join key across wind tables.",
           "raw_provenance": [
             "ibtracs.SID"
           ]
@@ -473,7 +473,7 @@
           "name": "STORM_ID",
           "type": "string",
           "unit": null,
-          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "description": "IBTrACS storm identifier SID and the join key across wind tables.",
           "raw_provenance": [
             "ibtracs.SID"
           ]
@@ -482,7 +482,7 @@
           "name": "STORM_NAME",
           "type": "string",
           "unit": null,
-          "description": "Human-readable storm name generated from IBTrACS NAME and SEASON.",
+          "description": "Human-readable storm name generated from IBTrACS NAME and SEASON, for example Melissa-2025.",
           "raw_provenance": [
             "ibtracs.NAME",
             "ibtracs.SEASON"
@@ -492,7 +492,7 @@
           "name": "STORM_GENESIS_DATE_UTC",
           "type": "date",
           "unit": "UTC calendar date",
-          "description": "UTC calendar date of the storm's first IBTrACS observation. Files are partitioned by this date's calendar year.",
+          "description": "UTC calendar date of the storm's first IBTrACS observation, defined as as.Date(min(ISO_TIME)) grouped by SID. Yearly wind files are partitioned by this date's calendar year.",
           "raw_provenance": [
             "ibtracs.ISO_TIME",
             "ibtracs.SID"
@@ -520,7 +520,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -607,7 +607,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID and population.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -655,7 +655,7 @@
           "name": "STORM_ID",
           "type": "string",
           "unit": null,
-          "description": "IBTrACS storm identifier SID. Join to wind_storm_metadata.STORM_ID.",
+          "description": "IBTrACS storm identifier SID and the join key across wind tables.",
           "raw_provenance": [
             "ibtracs.SID"
           ]
@@ -758,7 +758,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -767,7 +767,7 @@
           "name": "geometry",
           "type": "WKB geometry",
           "unit": "EPSG:4326",
-          "description": "Full-resolution ADM2 geometry following the OGC GeoParquet 1.0.0 convention.",
+          "description": "ADM2 geometry following the OGC GeoParquet 1.0.0 convention.",
           "raw_provenance": [
             "geoboundaries_adm2.geometry"
           ]
@@ -789,7 +789,7 @@
           "name": "ADM2_ID",
           "type": "string",
           "unit": null,
-          "description": "ADM2 administrative unit identifier; join to adm2_metadata.ADM2_ID.",
+          "description": "Unique ADM2 administrative unit identifier. This is the geoBoundaries shapeID and the join key across G-TROPIC tables.",
           "raw_provenance": [
             "geoboundaries_adm2.shapeID"
           ]
@@ -798,7 +798,7 @@
           "name": "geometry",
           "type": "WKB geometry",
           "unit": "EPSG:4326",
-          "description": "Simplified ADM2 geometry following the OGC GeoParquet 1.0.0 convention.",
+          "description": "ADM2 geometry following the OGC GeoParquet 1.0.0 convention.",
           "raw_provenance": [
             "geoboundaries_adm2.geometry"
           ]

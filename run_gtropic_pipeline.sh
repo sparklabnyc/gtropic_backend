@@ -89,7 +89,7 @@ notify() {
     if [ "$status" = "failure" ] && [ -n "$CURRENT_STEP" ]; then
         args+=(--error-step "$CURRENT_STEP")
     fi
-    python src/07_notify.py "${args[@]}" || error_echo "WARNING: failed to send notification email"
+    python src/08_notify.py "${args[@]}" || error_echo "WARNING: failed to send notification email"
 }
 
 on_exit() {
@@ -141,6 +141,7 @@ run_step "src/02_process_wind_data.sh"
 run_step "src/03_process_flood_data.py"
 run_step "src/04_process_precip_data.sh"
 run_step "src/05_validate_dataset.py"
-run_step "src/06_publish_to_hdv.py"
+run_step "src/06_write_codebook.py"
+run_step "src/07_publish_to_hdv.py"
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"

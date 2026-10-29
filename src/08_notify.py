@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--error-step", default=None)
     args = parser.parse_args()
 
-    init_logging("07")
+    init_logging("08")
 
     config = read_json(SMTP_CONFIG_PATH, required_fields=REQUIRED_FIELDS)
     msg = build_message(args.status, args.log_file, args.error_step, config)

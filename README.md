@@ -286,7 +286,9 @@ gtropic_backend/
 │   ├── 03_process_flood_data.py      # Collates flooding exposure data
 │   ├── 04_process_precip_data.sh     # Orchestrates precipitation download, parquet generation, and cleanup
 │   ├── 05_validate_dataset.py        # Runs full-dataset QA checks before upload
-│   └── 06_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
+│   ├── 06_write_codebook.py          # Writes the finalized data codebook
+│   ├── 07_publish_to_hdv.py          # Publishes gtropic data to harvard dataverse
+│   └── 08_notify.py                  # Emails maintainers pipeline run status
 ├── docker_entrypoint.sh              # Stages mounted secrets and launches the container command
 ├── run_gtropic_pipeline.sh           # Script to orchestrate & execute full pipeline, called by entrypoint
 # GitHub Actions config:

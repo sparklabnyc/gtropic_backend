@@ -736,7 +736,7 @@ def _maybe_deaccession_old_year_dois(
 
 
 def main() -> int:
-    init_logging("06")
+    init_logging("07")
     args = _parse_args()
     current_year = get_current_year()
 
