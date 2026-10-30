@@ -108,25 +108,31 @@ trap on_exit EXIT
 # STEP RUNNER
 ###############################################################
 
-# run_step <script_path>
+# run_step <script_path> [script_arg ...]
 #
 # Runs a .sh, .R, or .py script, streaming its stdout/stderr into the
-# already-open log file. Exits the pipeline immediately on failure.
+# already-open log file. Any arguments after the script path are passed to the
+# script unchanged. Exits the pipeline immediately on failure.
 run_step() {
     local script="$1"
+    shift
+    local args=("$@")
     local ext="${script##*.}"
-    CURRENT_STEP="$script"
+    local command
+    printf -v command '%q ' "$script" "${args[@]}"
+    command="${command% }"
+    CURRENT_STEP="$command"
 
-    print_header "Running script: $script"
+    print_header "Running script: $command"
 
     case "$ext" in
-        sh)  bash "$script" ;;
-        R)   Rscript "$script" ;;
-        py)  "$PYTHON_BIN" "$script" ;;
-        *)   error_echo "ERROR: Unknown script extension '.$ext' for $script"; exit 1 ;;
+        sh)  bash "$script" "${args[@]}" ;;
+        R)   Rscript "$script" "${args[@]}" ;;
+        py)  "$PYTHON_BIN" "$script" "${args[@]}" ;;
+        *)   error_echo "ERROR: Unknown script extension '.$ext' for $command"; exit 1 ;;
     esac
 
-    print_header "Completed script: $script" "-"
+    print_header "Completed script: $command" "-"
 }
 
 ###############################################################
@@ -142,6 +148,6 @@ run_step "src/03_process_flood_data.py"
 run_step "src/04_process_precip_data.sh"
 run_step "src/05_validate_dataset.py"
 run_step "src/06_write_codebook.py"
-run_step "src/07_publish_to_hdv.py"
+run_step "src/07_publish_to_hdv.py --update-historical"
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"
