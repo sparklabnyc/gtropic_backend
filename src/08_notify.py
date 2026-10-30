@@ -45,6 +45,14 @@ def read_log_tail(log_file: Path, max_bytes: int = MAX_TAIL_READ_BYTES) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def read_log_attachment(log_file: Path) -> str:
+    """Return the log text to attach, keeping only its end if it is over the cap."""
+    text = read_log_tail(log_file)
+    if log_file.stat().st_size > MAX_TAIL_READ_BYTES:
+        return f"[... only the last {MAX_TAIL_READ_BYTES} bytes attached ...]\n{text}"
+    return text
+
+
 def extract_error_excerpt(log_file: Path | None, error_step: str | None) -> str | None:
     """Pull the failing step's output out of the pipeline log.
 
@@ -97,6 +105,7 @@ def build_message(
 ) -> EmailMessage:
     hostname = socket.gethostname()
     status_label = "SUCCEEDED" if status == "success" else "FAILED"
+    log_path = Path(log_file) if log_file else None
 
     body_lines = [f"gtropic pipeline run {status_label.lower()} on host {hostname}."]
     if status == "failure" and error_step:
@@ -105,13 +114,11 @@ def build_message(
         body_lines.append(f"Log file: {log_file}")
 
     if status == "failure":
-        excerpt = extract_error_excerpt(
-            Path(log_file) if log_file else None, error_step
-        )
+        excerpt = extract_error_excerpt(log_path, error_step)
         if excerpt:
             body_lines.append("")
             body_lines.append(
-                "--- Error output (see full log on host for complete context) ---"
+                "--- Error output (see attached log for complete context) ---"
             )
             body_lines.append(excerpt)
 
@@ -120,6 +127,8 @@ def build_message(
     msg["From"] = config["from_address"]
     msg["To"] = ", ".join(config["recipients"])
     msg.set_content("\n".join(body_lines))
+    if log_path and log_path.exists():
+        msg.add_attachment(read_log_attachment(log_path), filename=log_path.name)
     return msg
 
 
