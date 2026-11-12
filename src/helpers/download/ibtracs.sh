@@ -93,6 +93,10 @@ cleanup_ibtracs_downstream_files() {
             ".parquet" \
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"
         remove_year_files_by_list \
+            "${REPO_ROOT}/data/final/02_wind/excluded_storms" \
+            ".parquet" \
+            "${IBTRACS_BT04_CHANGED_YEARS[@]}"
+        remove_year_files_by_list \
             "${REPO_ROOT}/data/final/02_wind/zero_pairs" \
             ".parquet" \
             "${IBTRACS_BT04_CHANGED_YEARS[@]}"

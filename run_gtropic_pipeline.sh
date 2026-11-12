@@ -71,6 +71,7 @@ fi
 
 log "Pipeline started at $TIMESTAMP"
 log "Logging to $LOG_FILE"
+log "Container image tag: ${IMAGE_TAG:-not provided}"
 log "Data directory: $DATA_DIR"
 
 ###############################################################
@@ -148,6 +149,6 @@ run_step "src/03_process_flood_data.py"
 run_step "src/04_process_precip_data.sh"
 run_step "src/05_validate_dataset.py"
 run_step "src/06_write_codebook.py"
-run_step "src/07_publish_to_hdv.py" --update-historical
+run_step "src/07_publish_to_hdv.py"
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"

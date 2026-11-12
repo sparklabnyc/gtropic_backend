@@ -89,23 +89,21 @@ if (any(is.na(excluded_storms$GENESIS_YEAR))) {
   stop("Excluded storms must have a genesis year for yearly partitioning.")
 }
 
-# Write yearly outputs ---------------------------------------------------------
+# Write missing yearly outputs -------------------------------------------------
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-existing_paths <- list.files(
-  output_dir,
-  pattern = "^[0-9]{4}\\.parquet$",
-  full.names = TRUE
+expected_years <- sort(unique(excluded_storms$GENESIS_YEAR))
+expected_paths <- here(output_dir, paste0(expected_years, ".parquet"))
+already_done <- file.exists(expected_paths)
+missing_years <- expected_years[!already_done]
+
+log_info(
+  "{sum(already_done)}/{length(expected_years)} excluded-storm output files ",
+  "already exist"
 )
-expected_paths <- here(
-  output_dir,
-  paste0(sort(unique(excluded_storms$GENESIS_YEAR)), ".parquet")
-)
-stale_paths <- setdiff(existing_paths, expected_paths)
-if (length(stale_paths) > 0L) {
-  unlink(stale_paths)
-}
+log_info("{length(missing_years)} files to generate")
 
 excluded_storms |>
+  filter(GENESIS_YEAR %in% missing_years) |>
   group_by(GENESIS_YEAR) |>
   group_walk(function(year_storms, year_key) {
     year <- year_key$GENESIS_YEAR[[1]]
@@ -119,8 +117,4 @@ excluded_storms |>
     )
   })
 
-log_info(
-  "Wrote {nrow(excluded_storms)} excluded storm(s) across ",
-  "{length(unique(excluded_storms$GENESIS_YEAR))} yearly file(s) ",
-  "to {output_dir}"
-)
+log_info("Excluded-storm output generation complete.")

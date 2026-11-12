@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # scripts/cron/run_gtropic_cron.sh
 #
-# Scheduled Mon/Wed/Fri 06:00 ET, one day after NOAA/NCEI's Sun/Tue/Thu
+# Scheduled Sun 02:00 ET (NOAA/NCEI's timeline: Sun/Tue/Thu)
 # IBTrACS updates land, so each run picks up the latest storm data.
 #
 # Crontab entry:
 #   TZ=America/New_York
-#   0 6 * * 1,3,5 /bin/bash "$HOME/gtropic_backend/scripts/cron/run_gtropic_cron.sh" >> "$HOME/gtropic_backend/logs/cron_wrapper.log" 2>&1
+#   0 2 * * 7 "$HOME/gtropic_backend/cron_scheduler.sh" 2>&1 | while IFS= read -r line; do echo "$(date '+\%Y-\%m-\%d \%H:\%M:\%S') $line"; done  >> "$HOME/gtropic_backend/logs/cron_log.txt"
 set -euo pipefail
 
 # cron only provides PATH=/usr/bin:/bin, so add Docker's locations
@@ -23,6 +23,7 @@ IMAGE_TAG="$(git rev-parse --short HEAD)"
 docker build --target prod -t "gtropic:${IMAGE_TAG}" .
 
 docker run --dns=1.1.1.1 --dns=8.8.8.8 --rm \
+    -e "IMAGE_TAG=${IMAGE_TAG}" \
     -v "$SECRETS_DIR:/run/secrets:ro" \
     -v "$REPO_DIR/data:/project/data" \
     -v "$REPO_DIR/logs:/project/logs" \

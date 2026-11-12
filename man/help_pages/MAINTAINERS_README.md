@@ -100,7 +100,7 @@ The wind phase uses IBTrACS in two complementary ways:
 - `a_gen_best_track_data.R` generates parametric best-track wind exposure inputs for every eligible storm, partitioned by storm genesis year.
 - `b_gen_wind_radii_data.R` generates wind-radii-based exposure inputs by year, where radii are available.
 - `c_finalize_wind_data.py` merges both pathways and writes final yearly wind products.
-- `d_audit_excluded_storms.R` writes yearly lists of storms excluded because they lack two valid best-track observations.
+- `d_audit_excluded_storms.R` writes yearly lists of storms excluded because they lack two valid best-track observations. Existing yearly files are skipped; the IBTrACS update step deletes affected genesis-year files so they are regenerated on the next wind phase.
 
 The final public wind files are written to:
 
