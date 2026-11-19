@@ -102,19 +102,21 @@ log_info(
 )
 log_info("{length(missing_years)} files to generate")
 
-excluded_storms |>
-  filter(GENESIS_YEAR %in% missing_years) |>
-  group_by(GENESIS_YEAR) |>
-  group_walk(function(year_storms, year_key) {
-    year <- year_key$GENESIS_YEAR[[1]]
-    output_path <- here(output_dir, paste0(year, ".parquet"))
-    arrow::write_parquet(
-      year_storms |>
-        select(STORM_ID, STORM_NAME, STORM_GENESIS_DATE_UTC) |>
-        arrange(STORM_GENESIS_DATE_UTC, STORM_ID),
-      output_path,
-      compression = "gzip"
-    )
-  })
+if (length(missing_years) > 0L) {
+  excluded_storms |>
+    filter(GENESIS_YEAR %in% missing_years) |>
+    group_by(GENESIS_YEAR) |>
+    group_walk(function(year_storms, year_key) {
+      year <- year_key$GENESIS_YEAR[[1]]
+      output_path <- here(output_dir, paste0(year, ".parquet"))
+      arrow::write_parquet(
+        year_storms |>
+          select(STORM_ID, STORM_NAME, STORM_GENESIS_DATE_UTC) |>
+          arrange(STORM_GENESIS_DATE_UTC, STORM_ID),
+        output_path,
+        compression = "gzip"
+      )
+    })
+}
 
 log_info("Excluded-storm output generation complete.")
