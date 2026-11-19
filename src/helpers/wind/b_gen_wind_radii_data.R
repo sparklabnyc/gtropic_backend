@@ -45,6 +45,7 @@ suppressPackageStartupMessages({
   library(tidyr)
 })
 source(here("src", "helpers", "utils.R"))
+source(here("src", "helpers", "wind", "ibtracs_io.R"))
 init_logging("2b")
 
 # Argument parsing -------------------------------------------------------------
@@ -117,17 +118,13 @@ wr_cols_tidy <- tolower(wr_cols) # usa_r34_ne ...
 # Load IBTrACS (with wind radii) ----------------------------------------------
 log_info("Reading IBTrACS data (with wind radii)...")
 ibtracs_path <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv")
-ibtracs_col_names <- read_csv(
-  ibtracs_path,
-  n_max = 0, show_col_types = FALSE
-) |> names()
+ibtracs_col_names <- read_ibtracs_column_names(ibtracs_path)
 
 wr_coltypes <- rep(list(col_double()), length(wr_cols))
 names(wr_coltypes) <- wr_cols
 
-ibtracs_df <- read_csv(
+ibtracs_df <- read_ibtracs(
   ibtracs_path,
-  skip = 2,
   col_names = ibtracs_col_names,
   col_types = do.call(cols, c(
     list(

@@ -11,6 +11,7 @@ suppressPackageStartupMessages({
   library(stormwindmodel)
 })
 source(here("src", "helpers", "utils.R"))
+source(here("src", "helpers", "wind", "ibtracs_io.R"))
 init_logging("2a")
 
 # Argument parsing -------------------------------------------------------------
@@ -56,11 +57,10 @@ dir.create(storm_tracks_dir, recursive = TRUE, showWarnings = FALSE)
 # Load data and set file paths -------------------------------------------------
 log_info("Reading in ibtracs data...")
 ibtracs_col_names <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
-  read_csv(n_max = 0, show_col_types = FALSE) |>
-  names()
+  read_ibtracs_column_names()
 
 ibtracs_df <- here(raw_dir, "ibtracs.since1980.list.v04r01.csv") |>
-  read_csv(skip = 2, col_names = ibtracs_col_names, col_types = cols(
+  read_ibtracs(col_names = ibtracs_col_names, col_types = cols(
     USA_LAT = col_double(),
     USA_LON = col_double(),
     USA_WIND = col_double(),

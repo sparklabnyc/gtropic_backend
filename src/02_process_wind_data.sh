@@ -17,6 +17,20 @@ TZ=$(jq -r '.time_zone' "$LOGGING_CONFIG")
 export TZ
 
 HELPER_DIR="${SCRIPT_DIR}/helpers/wind"
+WIND_INTERMEDIATE_DIR="${REPO_ROOT}/data/intermediate/02_wind"
+WIND_FINAL_DIR="${REPO_ROOT}/data/final/02_wind"
+REGENERATE_WIND=0
+
+usage() {
+    cat <<'EOF'
+Usage: 02_process_wind_data.sh [--regenerate-wind]
+
+Options:
+  --regenerate-wind          Delete intermediate and final wind data before
+                             regenerating it from scratch.
+  -h, --help                 Show this help message.
+EOF
+}
 
 if [[ -z "${PYTHON_BIN:-}" ]]; then
     if command -v python > /dev/null 2>&1; then
@@ -30,6 +44,24 @@ fi
 
 log() { echo "$(date +"$TIME_FORMAT") $INFO_LEVEL_EMOJI [02] $*"; }
 error_log() { echo "$(date +"$TIME_FORMAT") $ERROR_LEVEL_EMOJI [02] $*" >&2; }
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --regenerate-wind)
+            REGENERATE_WIND=1
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            error_log "ERROR: Unknown argument: $1"
+            usage >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
 
 print_header() {
     local text=" $1 "
@@ -60,6 +92,13 @@ run_step() {
 if [[ ! -d "$HELPER_DIR" ]]; then
     error_log "ERROR: Helper directory not found: $HELPER_DIR"
     exit 1
+fi
+
+if [[ "$REGENERATE_WIND" -eq 1 ]]; then
+    log "Removing intermediate wind data: ${WIND_INTERMEDIATE_DIR#"$REPO_ROOT"/}"
+    rm -rf -- "$WIND_INTERMEDIATE_DIR"
+    log "Removing final wind data: ${WIND_FINAL_DIR#"$REPO_ROOT"/}"
+    rm -rf -- "$WIND_FINAL_DIR"
 fi
 
 print_header "Beginning G-TROPIC Wind Data Processing" "-"

@@ -144,11 +144,11 @@ run_step() {
 
 run_step "src/00_download_raw_data.sh"
 run_step "src/01_process_pop_adm2_data.sh"
-run_step "src/02_process_wind_data.sh"
+run_step "src/02_process_wind_data.sh" --regenerate-wind
 run_step "src/03_process_flood_data.py"
 run_step "src/04_process_precip_data.sh"
 run_step "src/05_validate_dataset.py"
 run_step "src/06_write_codebook.py"
-run_step "src/07_publish_to_hdv.py"
+run_step "src/07_publish_to_hdv.py" --update-historical
 
 log "Pipeline complete. Data in $DATA_DIR/, log at $LOG_FILE"

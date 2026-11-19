@@ -7,6 +7,7 @@ suppressPackageStartupMessages({
   library(readr)
 })
 source(here("src", "helpers", "utils.R"))
+source(here("src", "helpers", "wind", "ibtracs_io.R"))
 init_logging("2d")
 
 # Constants --------------------------------------------------------------------
@@ -19,18 +20,11 @@ output_dir <- here(final_dir, "02_wind", "excluded_storms")
 
 # Read and prepare IBTrACS -----------------------------------------------------
 log_info("Reading IBTrACS data for excluded-storm output...")
-ibtracs_col_names <- read_csv(
-  ibtracs_path,
-  n_max = 0,
-  show_col_types = FALSE
-) |>
-  names()
+ibtracs_col_names <- read_ibtracs_column_names(ibtracs_path)
 
-ibtracs <- read_csv(
+ibtracs <- read_ibtracs(
   ibtracs_path,
-  skip = 2,
   col_names = ibtracs_col_names,
-  na = c("", " "),
   show_col_types = FALSE,
   col_types = cols(
     SID = col_character(),
