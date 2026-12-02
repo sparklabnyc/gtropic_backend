@@ -3,7 +3,16 @@
 ![R](https://img.shields.io/badge/R-4.5.3-blue?logo=r&logoColor=white)
 ![Python](https://img.shields.io/badge/python-3.12.3-blue?logo=python&logoColor=white)
 
-This code repository automatically & continuously maintains the G-TROPIC dataset: global tropical storm exposure data at ADM2-level resolution for all storms from 1980 to the present, published to the Harvard Dataverse.
+This code repository automatically & continuously maintains the [G-TROPIC data collection on Harvard Dataverse](https://dataverse.harvard.edu/dataverse/gtropic): a live, multi-exposure dataset spanning global tropical storms from 1980 onward. This backend relies on the following raw data sources:
+- 🌪️ IBTrACS storm track data
+- 🌧️ ERA5-Land precipitation data
+- 🌊 Groundsource flood polygons
+- 🏘️ GHSL population rasters
+- 🌍 geoBoundaries ADM2 polygons
+
+G-TROPIC adheres to FAIR data principles, with versioned updates that incorporate recent storm and precipitation data once per week. At ADM2 resolution, G-TROPIC provides population totals and population-weighted centroids, storm exposure metrics from both best-track and wind-radii methods, flood exposure metrics, and daily local precipitation totals, along with ADM2 metadata for region and WHO classifications.
+
+For enhanced accessibility, we developed an open-source R package, [`gtropic`](https://github.com/sparklabnyc/gtropic), for the quick and easy retrieval, filtering, and mapping of the G-TROPIC data output by this backend pipeline.
 
 ## Installation and setup
 
@@ -308,62 +317,3 @@ gtropic_backend/
 ## Acknowledgements
 
 Work in progress by Lawrence G. Chillrud, Lingke Jiang, Majd Abid, Balaganesh Manikandan, G. Brooke Anderson, Robbie M. Parks
-
-## Development timeline
-
-- [x] 6/22: [LGC] Timeline updated
-- [x] 6/22: [LGC] Temporal inconsistency fix integrated into backend
-- [x] 6/22: [LGC] Wind radii metrics integrated into backend
-- [x] 6/22: [LGC] Flood metrics integrated into backend
-- [x] 6/24: [LGC] Precipitation metrics integrated into backend
-- [x] 6/24: [LGC] Population data by adm2 integrated into backend
-- [x] 6/24: [LGC] File diff scripting finished
-- [x] 6/25: [G-TROPIC MTG]
-- [x] 6/26: [ALL] Backend & frontend filter values determined per exposure metric (e.g. wind 0, flood 0, precip some reasonable value to use, and then exposure distance from storm)
-- [x] 6/29: [ALL] Variable names standardized (provenance clear)
-- [ ] 6/29: [LGC] Draft of `get_data()` finished for frontend (dates, geography (continent, WHO region, etc), list columns to handle windows)
-- [ ] 6/29: [LGC] Draft of `plot_data()` started for frontend
-- [ ] 6/29: [LGC] Frontend package vignettes outlined (`get_data()`, `plot_data()`, versioning)
-- [x] 6/29: [MA] Spring 2026 P30 presentation
-- [ ] 7/01: [LGC] Harvard Dataverse has data uploaded privately
-- [x] 7/01: [MA] Raw data source URLs compiled for licensing research
-- [ ] 7/01: [LJ, MA] Sanity checks for unrealistic values for exposures outlined (to be implemented as unit tests that email maintainers flagging unusual values, edge-case testing, etc.)
-- [x] 7/02: [G-TROPIC MTG]
-- [x] 7/08: [MA, LGC] Backend email functionality implemented
-- [ ] 7/08: [MA, LGC] LGC given remote ssh access to SPARKY
-- [x] 7/08: [SPARK lab member] Licensing checks for raw data sources completed
-- [ ] 7/08: [SPARK lab member] Second SPARKY lab computer test of backend complete
-- [x] 7/09: [G-TROPIC MTG]
-- [ ] 7/15: [MA, LGC] Cron scheduler implemented for backend to run on SPARKY computer 3x/wk
-- [ ] 7/15: [MA, LJ, LGC] Draft of `plot_data()` finished for frontend
-- [ ] 7/15: [LGC] Harvard Dataverse repo goes public
-- [x] 7/16: [G-TROPIC MTG]
-- [x] 7/23: [G-TROPIC MTG] (LGC away)
-- [ ] 7/30: [G-TROPIC MTG]
-- [ ] 8/05: [LGC] Frontend package vignette drafts completed
-- [ ] 8/05: [LGC] Frontend package documentation website completed
-- [ ] 8/05: [SPARK lab member] Vignette feedback solicited from SPARK lab
-- [ ] 8/06: [G-TROPIC MTG]
-- [ ] 8/12: [SPARK lab member] Vignette feedback from SPARK lab provided
-- [ ] 8/13: [G-TROPIC MTG]
-- [ ] 8/14: [MA, LJ] Vignette feedback from SPARK lab incorporated
-- [ ] 8/17: [LGC] Frontend package submitted to CRAN
-- [ ] 8/17: [???] Frontend package submitted to rOpenSci
-- [ ] 8/20: [G-TROPIC MTG]
-- [ ] 8/26: [LGC, ALL] ISEE slides drafted
-- [ ] 8/27: [G-TROPIC MTG]
-- [ ] 9/01: [LGC] ISEE 2026 Munich presentation
-- [ ] 9/03: [G-TROPIC MTG] (LGC away)
-- [ ] 9/10: [G-TROPIC MTG] (LGC away)
-- [ ] 9/17: [G-TROPIC MTG] (LGC away)
-- [ ] X/XX: [LJ] data paper draft finished
-- [ ] X/XX: [ALL] data paper comments provided
-- [ ] X/XX: [LJ] data paper comments incorporated, paper submitted
-- [ ] 10/01: [LGC] package paper draft finished
-- [ ] 10/15: [ALL] package paper comments provided
-- [ ] 10/30: [LGC] package paper comments incorporated, paper submitted
-
-## Development notes
-
-- advertise principles: usability, efficiency, timeliness, reproducibility, coverage, granularity, verifiability, validity, FAIR data principles, open-source, well-documented
-- one col for modeled wind, and one for radii based category (for the storm, one factor with 4 levels)
