@@ -27,6 +27,9 @@ SCRIPT_DOWNLOAD_MISSING="${SCRIPT_DIR}/helpers/precip/b_download_missing_precip.
 SCRIPT_GEN_PARQUET="${SCRIPT_DIR}/helpers/precip/c_gen_precip_parquet.sh"
 SCRIPT_CHECK_YEARS="${SCRIPT_DIR}/helpers/precip/a_check_missing_precip_years.sh"
 SCRIPT_FINALIZE_PRECIP="${SCRIPT_DIR}/helpers/precip/h_finalize_precip_data.py"
+SCRIPT_DERIVE_MASK="${SCRIPT_DIR}/helpers/precip/i_derive_era5land_mask.R"
+SCRIPT_CHECK_MASK="${SCRIPT_DIR}/helpers/precip/j_check_mask_integrity.py"
+SCRIPT_ERA5_BACKUP="${SCRIPT_DIR}/helpers/precip/k_download_era5_backup.py"
 
 SHAPEFILE="${REPO_ROOT}/data/raw/geoBoundariesCGAZ_ADM2.geojson"
 RAW_PRECIP_DIR="${REPO_ROOT}/data/raw/era5_precip"
@@ -122,6 +125,7 @@ DRY_RUN=0
 SKIP_FETCH=0
 SKIP_PARQUET=0
 SKIP_CLEANUP=0
+REBUILD_MASK=0
 NUM_WORKERS=1
 
 while [[ $# -gt 0 ]]; do
@@ -130,6 +134,7 @@ while [[ $# -gt 0 ]]; do
     --skip-fetch) SKIP_FETCH=1; shift ;;
     --skip-parquet) SKIP_PARQUET=1; shift ;;
     --skip-cleanup) SKIP_CLEANUP=1; shift ;;
+    --rebuild-mask) REBUILD_MASK=1; shift ;;
     --workers) NUM_WORKERS="$2"; shift 2 ;;
     *) exit 1 ;;
   esac
@@ -139,7 +144,8 @@ validate_prerequisites() {
   print_header "PRE-FLIGHT VALIDATION" "-"
   local errors=0
 
-  for script in "$SCRIPT_DOWNLOAD_MISSING" "$SCRIPT_GEN_PARQUET" "$SCRIPT_CHECK_YEARS" "$SCRIPT_FINALIZE_PRECIP"; do
+  for script in "$SCRIPT_DOWNLOAD_MISSING" "$SCRIPT_GEN_PARQUET" "$SCRIPT_CHECK_YEARS" "$SCRIPT_FINALIZE_PRECIP" \
+    "$SCRIPT_DERIVE_MASK" "$SCRIPT_CHECK_MASK" "$SCRIPT_ERA5_BACKUP"; do
     [ -f "$script" ] || { error_log "ERROR: $script not found"; ((errors++)); }
   done
 
@@ -189,6 +195,34 @@ cleanup_year_inputs() {
   fi
 }
 
+# Derive the ERA5-Land mask, check it against the hourly parquets, then
+# download the ERA5 backup for masked ADM2s. This runs after the ERA5-Land
+# hourly parquets are ready.
+# Optional $1: YYYY-YYYY range whose backup parquets must be rebuilt.
+run_mask_check_and_backup() {
+  print_header "ERA5-LAND MASK" "-"
+  local mask_args=()
+  [ $REBUILD_MASK -eq 1 ] && mask_args=(--rebuild)
+  if ! Rscript "$SCRIPT_DERIVE_MASK" ${mask_args[@]+"${mask_args[@]}"}; then
+    error_log "ERROR: ERA5-Land mask derivation failed"
+    exit 1
+  fi
+
+  print_header "MASK INTEGRITY CHECK" "-"
+  if ! "$PYTHON_BIN" "$SCRIPT_CHECK_MASK"; then
+    error_log "ERROR: ERA5-Land mask disagrees with the hourly parquets (see data/intermediate/04_precip/era5land_mask/integrity_report.txt)"
+    exit 1
+  fi
+
+  print_header "ERA5 BACKUP FOR MASKED ADM2s" "-"
+  local years_arg=()
+  [ -n "${1:-}" ] && years_arg=(--years "$1")
+  if ! "$PYTHON_BIN" "$SCRIPT_ERA5_BACKUP" ${years_arg[@]+"${years_arg[@]}"}; then
+    error_log "ERROR: ERA5 backup download failed"
+    exit 1
+  fi
+}
+
 validate_prerequisites
 
 TRACKER_BEFORE=$(read_tracker_date) || exit 1
@@ -215,6 +249,8 @@ if [ $SKIP_FETCH -eq 0 ]; then
 fi
 
 TRACKER_AFTER=$(read_tracker_date) || exit 1
+
+BACKUP_DONE=0
 
 if [ $SKIP_PARQUET -eq 0 ]; then
   print_header "PHASE 3: GENERATE HOURLY PARQUET" "-"
@@ -260,6 +296,9 @@ if [ $SKIP_PARQUET -eq 0 ]; then
         exit 1
       fi
 
+      run_mask_check_and_backup "$START_YEAR-$END_YEAR"
+      BACKUP_DONE=1
+
       print_header "PHASE 4: FINALIZE LOCAL DAILY PARQUET" "-"
 
       if ! "$PYTHON_BIN" "$SCRIPT_FINALIZE_PRECIP" --years "$START_YEAR-$END_YEAR" --overwrite; then
@@ -283,6 +322,8 @@ if [ $SKIP_PARQUET -eq 0 ]; then
   if [ $DRY_RUN -eq 1 ]; then
     log "Would finalize any missing local daily precipitation parquets"
   else
+    [ $BACKUP_DONE -eq 0 ] && run_mask_check_and_backup
+
     print_header "FINALIZE MISSING LOCAL DAILY PARQUETS" "-"
 
     if ! "$PYTHON_BIN" "$SCRIPT_FINALIZE_PRECIP"; then

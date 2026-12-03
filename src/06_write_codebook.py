@@ -300,10 +300,14 @@ COLUMN_METADATA = {
         "Daily precipitation total for the ADM2 local date. ERA5-Land "
         "total_precipitation is de-accumulated from hourly forecast-cycle "
         "accumulations, area-weighted to ADM2 polygons, converted from meters "
-        "to millimeters, and summed over local-day hours. Hours with no valid "
-        "ERA5-Land land-cell coverage are treated as 0 mm by the finalization step.",
+        "to millimeters, and summed over local-day hours. ADM2s that lie entirely "
+        "inside the ERA5-Land land-sea mask (no valid ERA5-Land cell; listed in "
+        "era5land_mask/masked_adm2.csv) instead use the hourly ERA5 "
+        "total_precipitation of the ERA5 0.25 degree cell nearest to a point "
+        "inside the ADM2.",
         [
             "era5_land_precip.total_precipitation",
+            "era5_precip.total_precipitation",
             "geoboundaries_adm2.geometry",
             "population.TIMEZONE",
         ],
@@ -467,7 +471,7 @@ DATASET_SPECS = [
         "path_pattern": "04_precip/YYYY.parquet",
         "file_type": "yearly parquet",
         "grain": "one row per ADM2 local calendar date",
-        "description": "Daily local-date precipitation totals by ADM2 from ERA5-Land total precipitation, de-accumulated to hourly values, area-weighted to ADM2 polygons, converted to millimeters, and summed by local date.",
+        "description": "Daily local-date precipitation totals by ADM2 from ERA5-Land total precipitation, de-accumulated to hourly values, area-weighted to ADM2 polygons, converted to millimeters, and summed by local date. ADM2s entirely inside the ERA5-Land land-sea mask use the nearest ERA5 0.25 degree cell instead.",
         "primary_key": ["ADM2_ID", "LOCAL_DATE"],
         "columns": ["ADM2_ID", "LOCAL_DATE", "PRECIP_MM"],
     },
@@ -561,6 +565,13 @@ RAW_SOURCES = {
         "dataset": "reanalysis-era5-land",
         "variable": "total_precipitation",
         "pipeline_reference": "src/helpers/precip/e_download_precip_data.py; src/helpers/precip/f_extract_precip_by_adm2.R; src/helpers/precip/g_gen_hourly_precip_data_per_year.R; src/helpers/precip/h_finalize_precip_data.py",
+    },
+    "era5_precip": {
+        "name": "ERA5 total precipitation (point time series)",
+        "provider": "Copernicus Climate Data Store",
+        "dataset": "reanalysis-era5-single-levels-timeseries",
+        "variable": "total_precipitation",
+        "pipeline_reference": "src/helpers/precip/i_derive_era5land_mask.R; src/helpers/precip/j_check_mask_integrity.py; src/helpers/precip/k_download_era5_backup.py; src/helpers/precip/h_finalize_precip_data.py",
     },
 }
 

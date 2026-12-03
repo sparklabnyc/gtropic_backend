@@ -12,6 +12,7 @@ suppressPackageStartupMessages({
   library(terra)
 })
 source(here("src", "helpers", "utils.R"))
+source(here("src", "helpers", "precip", "precip_utils.R"))
 init_logging("4f")
 terra::terraOptions(progress = 0)
 options(exactextractr.progress = FALSE)
@@ -93,70 +94,18 @@ if (args$num_workers > max_workers) {
 num_workers <- args$num_workers
 
 # Data directories -------------------------------------------------------------
-precip_nc_dir <- here("data", "raw", "era5_precip")
 output_dir <- here(
   "data", "intermediate", "04_precip", "f_extract_precip_by_adm2"
 )
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 # Helper fns -------------------------------------------------------------------
-nc_path <- function(current_date) {
-  file.path(
-    precip_nc_dir,
-    format(current_date, "%Y"),
-    sprintf("era5_p_daily_%s.nc", format(current_date, "%Y-%m-%d"))
-  )
-}
-
 precip_csv_path <- function(current_date) {
   file.path(
     output_dir,
     format(current_date, "%Y"),
     sprintf("precip_%s.csv", format(current_date, "%Y_%m_%d"))
   )
-}
-
-#' Raster extent from NetCDF cell-centre coordinates.
-#'
-#' The lon/lat values in the ERA5 files are cell centres, but terra's extent
-#' is the outer cell edges: pad each side by half the grid step. Using the
-#' centres as edges squeezes the grid and misplaces cells by up to half a cell.
-#'
-#' @param lon,lat Numeric. Cell-centre coordinates from the NetCDF dimensions.
-#'
-#' @return A SpatExtent.
-grid_extent <- function(lon, lat) {
-  dx <- abs(lon[2] - lon[1]) / 2
-  dy <- abs(lat[2] - lat[1]) / 2
-  ext(min(lon) - dx, max(lon) + dx, min(lat) - dy, max(lat) + dy)
-}
-
-load_precip_raster <- function(current_date) {
-  nc_file <- nc_path(current_date)
-  if (!file.exists(nc_file)) {
-    return(NULL)
-  }
-
-  nc <- nc_open(nc_file)
-  dat <- ncvar_get(nc, "tp")
-  lon <- nc$dim[["longitude"]]$vals
-  lat <- nc$dim[["latitude"]]$vals
-  nc_close(nc)
-
-  n_times <- dim(dat)[3]
-  r_list <- lapply(seq_len(n_times), function(i) {
-    rast(t(dat[, , i]),
-      extent = grid_extent(lon, lat),
-      crs = "EPSG:4326"
-    )
-  })
-
-  r_stack <- rast(r_list)
-  if (xmax(r_stack) > 180) r_stack <- rotate(r_stack)
-  names(r_stack) <- sprintf(
-    "era5_p_daily_%s_%d", format(current_date, "%Y-%m-%d"), seq_len(n_times)
-  )
-  r_stack
 }
 
 #' Load only the last accumulated time step of the previous day's NetCDF.

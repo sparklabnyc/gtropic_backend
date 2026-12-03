@@ -8,6 +8,11 @@ writes:
   data/final/04_precip/YYYY.parquet
 
 Each output has columns: ADM2_ID, LOCAL_DATE, PRECIP_MM.
+
+ADM2s listed in era5land_mask/masked_adm2.csv (entirely inside the ERA5-Land
+land-sea mask, so all-NA in the ERA5-Land hourly parquets) are taken from the
+ERA5 backup parquets in era5_backup_hourly/ instead. Every ADM2 comes from
+exactly one source.
 """
 
 import argparse
@@ -26,6 +31,8 @@ INT_DIR = ROOT_DIR / "data" / "intermediate"
 FINAL_DIR = ROOT_DIR / "data" / "final"
 
 HOURLY_PRECIP_DIR = INT_DIR / "04_precip" / "g_hourly_precip_data_per_year"
+BACKUP_PRECIP_DIR = INT_DIR / "04_precip" / "era5_backup_hourly"
+MASKED_CSV = INT_DIR / "04_precip" / "era5land_mask" / "masked_adm2.csv"
 POP_DIR = FINAL_DIR / "01_pop"
 OUTPUT_DIR = FINAL_DIR / "04_precip"
 
@@ -171,8 +178,14 @@ def aggregate_file(
     timezone_map: dict[str, str],
     warned_missing_timezones: set[str],
     nan_adm2_ids: set[str],
+    keep_ids: set[str] | None = None,
+    drop_ids: set[str] | None = None,
 ) -> pd.DataFrame:
     df = read_hourly_precip(path, year)
+    if keep_ids is not None:
+        df = df.loc[df["ADM2_ID"].isin(keep_ids)]
+    if drop_ids:
+        df = df.loc[~df["ADM2_ID"].isin(drop_ids)]
     df["TIMEZONE"] = df["ADM2_ID"].map(timezone_map)
 
     missing_timezone_ids = set(df.loc[df["TIMEZONE"].isna(), "ADM2_ID"].unique())
@@ -196,21 +209,26 @@ def aggregate_file(
     return pd.concat(parts, ignore_index=True)
 
 
-def hourly_paths_for_year(year: int) -> list[Path]:
+def hourly_paths_for_year(year: int, directory: Path = HOURLY_PRECIP_DIR) -> list[Path]:
     paths = []
     for input_year in range(year - 1, year + 2):
-        path = HOURLY_PRECIP_DIR / f"{input_year}.parquet"
+        path = directory / f"{input_year}.parquet"
         if path.exists():
             paths.append(path)
     return paths
 
 
-def process_year(year: int, overwrite: bool) -> None:
-    output_path = OUTPUT_DIR / f"{year}.parquet"
+def load_masked_ids() -> set[str]:
+    if not MASKED_CSV.exists():
+        logging.warning(
+            f"  * {MASKED_CSV} not found; no ERA5 backup merge, masked ADM2s stay NA"
+        )
+        return set()
+    return set(pd.read_csv(MASKED_CSV, dtype={"ADM2_ID": str})["ADM2_ID"])
 
-    if output_path.exists() and not overwrite:
-        logging.info(f"Skipping {year}; output already exists")
-        return
+
+def process_year(year: int) -> None:
+    output_path = OUTPUT_DIR / f"{year}.parquet"
 
     logging.info(f"Finalizing precipitation data for {year}...")
     timezone_map = load_timezones(year)
@@ -232,11 +250,29 @@ def process_year(year: int, overwrite: bool) -> None:
             "local year-edge days will use available hours only"
         )
 
+    masked_ids = load_masked_ids()
+    backup_paths = hourly_paths_for_year(year, BACKUP_PRECIP_DIR) if masked_ids else []
+    if masked_ids and not backup_paths:
+        logging.error(
+            f"  * {year}: {len(masked_ids)} masked ADM2(s) but no ERA5 backup parquet "
+            f"in {BACKUP_PRECIP_DIR}; run k_download_era5_backup.py first"
+        )
+        sys.exit(1)
+
     warned_missing_timezones: set[str] = set()
     nan_adm2_ids: set[str] = set()
     parts = [
-        aggregate_file(path, year, timezone_map, warned_missing_timezones, nan_adm2_ids)
+        aggregate_file(
+            path, year, timezone_map, warned_missing_timezones, nan_adm2_ids,
+            drop_ids=masked_ids,
+        )
         for path in input_paths
+    ] + [
+        aggregate_file(
+            path, year, timezone_map, warned_missing_timezones, nan_adm2_ids,
+            keep_ids=masked_ids,
+        )
+        for path in backup_paths
     ]
     parts = [part for part in parts if not part.empty]
 
@@ -256,6 +292,17 @@ def process_year(year: int, overwrite: bool) -> None:
     else:
         result = pd.DataFrame(columns=OUTPUT_COLUMNS)
 
+    if masked_ids:
+        filled = set(result.loc[result["PRECIP_MM"].notna(), "ADM2_ID"]) & masked_ids
+        logging.info(f"  * ERA5 backup: {len(filled)}/{len(masked_ids)} masked ADM2(s) filled")
+        missing = masked_ids - filled
+        if missing:
+            logging.error(
+                f"  * {year}: {len(missing)} masked ADM2(s) have no ERA5 backup data, "
+                f"e.g. {', '.join(sorted(missing)[:10])}"
+            )
+            sys.exit(1)
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     tmp_path = output_path.with_name(f".{output_path.name}.tmp")
     if tmp_path.exists():
@@ -264,6 +311,20 @@ def process_year(year: int, overwrite: bool) -> None:
     result[OUTPUT_COLUMNS].to_parquet(tmp_path, compression="gzip")
     tmp_path.replace(output_path)
     logging.info(f"  * Wrote {len(result)} precipitation exposure row(s)")
+
+
+def is_stale(year: int) -> bool:
+    """Missing, or older than the mask list or an ERA5 backup parquet it reads.
+
+    Catches a new/rebuilt mask and newly downloaded backup data for years
+    whose final parquet already exists.
+    """
+    output_path = OUTPUT_DIR / f"{year}.parquet"
+    if not output_path.exists():
+        return True
+    built = output_path.stat().st_mtime
+    inputs = [MASKED_CSV, *hourly_paths_for_year(year, BACKUP_PRECIP_DIR)]
+    return any(p.exists() and p.stat().st_mtime > built for p in inputs)
 
 
 def input_years(requested_years: list[int] | None) -> list[int]:
@@ -305,19 +366,11 @@ def main() -> None:
         logging.error("No years to process after checking required inputs.")
         sys.exit(1)
 
-    done_set = {year for year in years if (OUTPUT_DIR / f"{year}.parquet").exists()}
-    pending = (
-        years if args.overwrite else [year for year in years if year not in done_set]
-    )
-
-    logging.info(f"{len(done_set)}/{len(years)} output files already exist")
-    logging.info(f"{len(pending)} years to finalize")
-
-    if not pending:
-        return
+    pending = years if args.overwrite else [year for year in years if is_stale(year)]
+    logging.info(f"{len(pending)}/{len(years)} years to finalize (missing or stale)")
 
     for year in pending:
-        process_year(year, args.overwrite)
+        process_year(year)
 
 
 if __name__ == "__main__":
